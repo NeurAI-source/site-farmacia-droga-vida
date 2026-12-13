@@ -93,7 +93,7 @@ export function createHandler(db, env, {background} = {}) { return async req => 
       const lease=await repo.claim(settings.intervalMinutes);
       if(!lease) return reply({status:'cached'});
       const service=new InventoryService({settings,client:new TrierClient(settings,officialContract),repository:{...repo,claim:async()=>lease},policy,log:entry=>console.log(JSON.stringify(entry))});
-      background(service.refresh({periodic:internal}).catch(()=>console.error('trier_background_sync_failed')));
+      background(service.refresh({periodic:internal}).catch(error=>console.error('trier_background_sync_failed',error?.message||error)));
       return reply({status:'started',runId:lease},202);
     }
     const service = new InventoryService({settings,client:new TrierClient(settings,officialContract),repository:repo,policy,log:(entry)=>console.log(JSON.stringify(entry))});
