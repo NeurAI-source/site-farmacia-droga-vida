@@ -98,7 +98,7 @@ test('migration persists stock and audit atomically, preserves price, isolates s
 
 test('Trier price quarantine keeps inventory moving without writing unverified prices',async()=>{
  for(const kind of ['mass removal','outage','normal','baseline failure','recovery']){
-  const rows=Array.from({length:40},(_,i)=>({...mock,reducedCode:String(i+1),price:kind==='mass removal'?20:10,regularPrice:kind==='mass removal'?null:20}));
+  const rows=Array.from({length:40},(_,i)=>({...mock,reducedCode:String(i+1),price:kind==='mass removal'?30:10,regularPrice:kind==='mass removal'?null:20}));
   rows.discountStatus=kind==='outage'?'unavailable':'checked';
   const baseline=rows.map(r=>({trier_reduced_code:r.reducedCode,external_price_cents:kind==='recovery'?1800:1000,external_regular_price_cents:kind==='recovery'?null:2000}));
   const saved=[];let summary;
