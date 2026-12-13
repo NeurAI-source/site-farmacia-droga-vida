@@ -94,3 +94,26 @@ test('migration persists stock and audit atomically, preserves price, isolates s
  for(const role of ['anon','authenticated']) {await db.exec(`set role ${role}`);await assert.rejects(()=>db.query('select * from public.trier_inventory'),/permission denied/);await assert.rejects(()=>call('trier_claim_sync',[15,'test']),/permission denied/);await assert.rejects(()=>call('trier_finish_sync',[JSON.stringify({}),nextLease]),/permission denied/);await db.exec('reset role');}
  }finally{await db.close();}
 });
+
+
+test('Trier price quarantine keeps inventory moving without writing unverified prices',async()=>{
+ for(const kind of ['mass removal','outage','normal','baseline failure','recovery']){
+  const rows=Array.from({length:40},(_,i)=>({...mock,reducedCode:String(i+1),price:kind==='mass removal'?20:10,regularPrice:kind==='mass removal'?null:20}));
+  rows.discountStatus=kind==='outage'?'unavailable':'checked';
+  const baseline=rows.map(r=>({trier_reduced_code:r.reducedCode,external_price_cents:kind==='recovery'?1800:1000,external_regular_price_cents:kind==='recovery'?null:2000}));
+  const saved=[];let summary;
+  const service=new InventoryService({settings,policy,client:{products:async()=>rows},repository:{
+   claim:async()=> 'test',apply:async(payload)=>{saved.push(payload);return true;},finish:async(s)=>{summary=s;},
+   priceBaseline:async()=>{if(kind==='baseline failure')throw Error();return baseline;}
+  }});
+  await service.refresh();
+  const paused=['mass removal','outage','baseline failure'].includes(kind);
+  assert.equal(saved.length,40,kind);
+  assert.equal(Boolean(summary.priceUpdatesPaused),paused,kind);
+  for(const row of saved){
+   assert.equal(row.stockQuantity,17,kind);
+   if(paused){assert.equal(Object.hasOwn(row,'priceCents'),false,kind);assert.equal(Object.hasOwn(row,'regularPriceCents'),false,kind);}
+   else{assert.equal(row.priceCents,1000,kind);assert.equal(row.regularPriceCents,2000,kind);}
+  }
+ }
+});
