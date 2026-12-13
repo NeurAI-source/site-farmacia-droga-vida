@@ -9,10 +9,17 @@ export function mountTrierStatus(member) {
   const action=name=>invokeAdminRequest(client,'trier-api',{body:{action:name}});
   const running=data=>data.run_id && Date.parse(data.lease_until)>Date.now() && (!data.finished_at||Date.parse(data.started_at)>Date.parse(data.finished_at));
   function draw(data){
-    if(!data.enabled){message.textContent='Integração desativada.';return;}
+    message.style.color='';
+    if(!data.enabled){message.textContent='Integração desativada.';button.disabled=true;return;}
     if(running(data)){message.textContent='Atualização em andamento no servidor. Os últimos dados continuam disponíveis.';button.disabled=true;return;}
     button.disabled=false;
-    message.textContent=data.finished_at?`Última sincronização: ${new Date(data.finished_at).toLocaleString('pt-BR')}. Atualizados: ${data.summary?.updated||0}. ${data.summary?.errors?'Há itens que precisam de revisão.':''}`:'Aguardando a primeira sincronização.';
+    const summary=data.summary||{};
+    const paused=summary.priceUpdatesPaused||summary.discountStatus==='unavailable';
+    const failed=summary.status==='failed';
+    const stale=!data.finished_at||Date.now()-Date.parse(data.finished_at)>3600000;
+    const status=failed?'Integração indisponível.':paused?'ATENÇÃO: preços precisam de revisão; consulta de descontos indisponível ou proteção acionada.':stale?'Atenção: sincronização desatualizada.':'Integração funcionando.';
+    message.textContent=data.finished_at?`${status} Última sincronização: ${new Date(data.finished_at).toLocaleString('pt-BR')}. Registros atualizados: ${summary.updated||0}. ${summary.priceUpdatesPaused?'Atualização de preços suspensa. ':''}${summary.discountError?'Código da falha: '+summary.discountError+'. ':''}${summary.priceGuardReason?'Motivo da proteção: '+summary.priceGuardReason+'. ':''}${summary.errors?'Há itens que precisam de revisão.':''}`:'Aguardando a primeira sincronização.';
+    message.style.color=failed?'#b91c1c':paused||stale?'#a16207':'';
   }
   async function refresh(){
     clearTimeout(timer);
