@@ -62,9 +62,9 @@ export function createOfficialContract(codes, deliveryCode = '46295', {targetedD
           if (rows.length < 50) break;
         }
       }
-      let discounts=new Map(),discountStatus='checked';
+      let discounts=new Map(),discountStatus='checked',discountError=null;
       try{discounts=await loadDiscounts(settings,fetcher,sleep,Math.min(deadline,Date.now()+Math.min(30000,Math.floor((deadline-Date.now())*.4))),new Set(result.map(p=>p.reducedCode)),targetedDiscounts);}
-      catch{discountStatus='unavailable';}
+      catch(error){discountStatus='unavailable';discountError=error instanceof TrierError?error.code:'discount_query_failed';}
       for(const item of result){
         const offer=discounts.get(item.reducedCode);item.regularPrice=null;
         // Attach the documented regular price even when the current price already
@@ -72,6 +72,7 @@ export function createOfficialContract(codes, deliveryCode = '46295', {targetedD
         if(offer){try{const current=moneyToCents(item.price,'decimal');if(current===offer.normal||current===offer.sale){item.price=offer.price;item.regularPrice=offer.regular;}}catch{}}
       }
       Object.defineProperty(result,'discountStatus',{value:discountStatus});
+      if(discountError)Object.defineProperty(result,'discountError',{value:discountError});
       return result;
     }
   };
