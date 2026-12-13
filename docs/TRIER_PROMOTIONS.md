@@ -61,8 +61,19 @@ limite total de tempo. Timeout numa requisição
 invalida o lote inteiro: nenhum preço é gravado e o cursor permanece no mesmo
 lote para uma tentativa posterior. Consultas direcionadas não repetem a mesma
 requisição dentro da execução; o agendador faz nova tentativa no ciclo seguinte.
-O endpoint e os parâmetros seguem a documentação, mas timeout no servidor Trier
-continua exigindo diagnóstico do suporte.
+Se a consulta direcionada de melhor desconto expirar, a integração faz uma
+tentativa alternativa por código em
+`/rest/integracao/produto/desconto/condicao-pagamento/obter-v1`. Esse endpoint é
+consultado com a data local de São Paulo, somente produtos ativos, sem restrição
+de estoque e limite de 50 registros. Um resultado alternativo só pode preencher
+o preço público quando confirmar filial e código exatos, vigência atual, todos os
+dias da semana, lista explícita de condições de pagamento vazia e par normal /
+promocional válido. Campanhas condicionais, incompletas, expiradas, de outra
+filial ou com validade parcial são descartadas. Falha ou ambiguidade mantém o
+comportamento seguro: não grava desconto e preserva o estoque.
+
+Os dois endpoints e os parâmetros seguem o OpenAPI LTS oficial. Se ambos
+expirarem, o acesso da Trier ao serviço precisa ser investigado pelo suporte.
 
 A sincronização periódica mantém a consulta em massa documentada
 `GET /rest/integracao/produto/desconto/melhor/obter-todos-v1`, com paginação e
