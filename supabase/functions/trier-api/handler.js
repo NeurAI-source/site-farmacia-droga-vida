@@ -71,7 +71,7 @@ export function createHandler(db, env, {background} = {}) { return async req => 
         clientForCodes:codes=>new TrierClient(settings,createOfficialContract([...codes],env('TRIER_DELIVERY_PRODUCT_CODE')||'46295',{targetedDiscounts:true})),
         repository:repo,policy,log:entry=>console.log(JSON.stringify(entry))});
       if(background){
-        background(discountService.refresh({periodic:internal}).catch(()=>console.error('trier_discount_background_sync_failed')));
+        background(discountService.refresh({periodic:internal}).catch(error=>console.error('trier_discount_background_sync_failed',error?.message||error)));
         return reply({status:'started'},202);
       }
       return reply(await discountService.refresh({periodic:internal}));
