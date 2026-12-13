@@ -18,6 +18,22 @@ test('server authentication accepts only platform-injected secret keys or exact 
  assert.equal(internalRequest(new Headers({apikey:'sb_secret_mock_only'}),()=>'{malformed'),false);
  assert.equal(internalRequest(new Headers(),()=>''),false);
 });
+test('Trier inventory finish clears the shared lock and persists its completed summary',async()=>{
+ const db=new PGlite();try{
+  await db.exec(`create table public.trier_sync_state(id integer primary key,run_id uuid,summary jsonb,finished_at timestamptz,lease_until timestamptz);
+   create table public.trier_provider_lock(id integer primary key,run_id uuid,lease_until timestamptz);
+   insert into public.trier_sync_state(id) values(1);insert into public.trier_provider_lock(id) values(1);`);
+  await db.exec(await readFile(new URL('../supabase/migrations/20261213174200_fix_trier_inventory_finish_lock.sql',import.meta.url),'utf8'));
+  const run='84706045-9e94-4ac7-a188-4eaeab428063',summary={status:'completed',updated:441};
+  await db.query("update public.trier_sync_state set run_id=$1,summary=$2,lease_until=now()+interval '10 minutes' where id=1",[run,summary]);
+  await db.query("update public.trier_provider_lock set run_id=$1,lease_until=now()+interval '10 minutes' where id=1",[run]);
+  assert.equal((await db.query('select public.trier_finish_sync(summary,run_id) from public.trier_sync_state where id=1')).rows[0].trier_finish_sync,true);
+  const state=(await db.query('select summary,finished_at,lease_until from public.trier_sync_state where id=1')).rows[0];
+  const lock=(await db.query('select run_id,lease_until from public.trier_provider_lock where id=1')).rows[0];
+  assert.deepEqual(state.summary,summary);assert.ok(state.finished_at);assert.equal(state.lease_until,null);
+  assert.equal(lock.run_id,null);assert.equal(lock.lease_until,null);
+ }finally{await db.close();}
+});
 test('internal endpoint reads safe cached DTO, rejects private products and protects administrative operations',async()=>{
  const env=key=>({SUPABASE_SERVICE_ROLE_KEY:'server-secret',SITE_ORIGIN:'https://shop.invalid',TRIER_INTEGRATION_ENABLED:'false'}[key] || '');
  let cacheReads=0;
