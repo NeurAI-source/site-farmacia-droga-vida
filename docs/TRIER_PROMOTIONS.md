@@ -42,21 +42,32 @@ como De. A comparação usa centavos exatos, código único e as mesmas validaç
 de condição de pagamento. Preço de e-commerce diferente tanto do normal quanto
 do promocional continua preservado sem De presumido.
 
-## Consulta no cadastro por código reduzido
+## Consulta documentada por código reduzido
 
-O cadastro utiliza `GET /rest/integracao/produto/desconto/melhor/obter-v1`,
-com `codigoProduto`, `considerarTodasCondicoesPagamento=false`,
-`removerRestricaoEstoque=true` e paginação. Não varre as promoções de todo o ERP
-para preencher um único produto. Cada resposta precisa pertencer ao código
-consultado; condições de pagamento, ambiguidades e pares inválidos continuam
-bloqueados. Uma falha em qualquer página invalida o resultado parcial.
+O OpenAPI LTS do Trier SGF define
+`GET /rest/integracao/produto/desconto/melhor/obter-v1`, com os parâmetros
+`codigoProduto`, `considerarTodasCondicoesPagamento`,
+`removerRestricaoEstoque`, `primeiroRegistro` e `quantidadeRegistros`.
+Os dois últimos são obrigatórios e o exemplo oficial usa 50 registros por
+página. A resposta documentada é uma lista de melhores descontos com
+`codigoProduto`, `valorVenda`, `valorPromocao` e dados opcionais da condição
+de pagamento. O servidor autentica com Bearer; token nunca vai ao navegador.
 
-A sincronização periódica conserva o endpoint em massa e o lease/intervalo atual.
-O problema observado no cadastro era distinto: as consultas de prévia usavam
-45 segundos de orçamento total, dos quais até 40% para varrer todos os descontos.
-Nos registros reais, 33 prévias tinham `discountStatus=unavailable` e nenhum De,
-enquanto a sincronização periódica conseguia obter pares válidos.
-A mudança reduz o trabalho da consulta sem aumentar timeouts ou criar agendamentos.
+A integração consulta um código reduzido por requisição, usa
+`considerarTodasCondicoesPagamento=false`, remove a restrição de estoque e
+solicita até 50 registros e permite até 25 segundos por requisição direcionada.
+O lote de sincronização é uma lista de códigos consultados individualmente, com
+limite total de tempo. Timeout numa requisição
+invalida o lote inteiro: nenhum preço é gravado e o cursor permanece no mesmo
+lote para uma tentativa posterior. Consultas direcionadas não repetem a mesma
+requisição dentro da execução; o agendador faz nova tentativa no ciclo seguinte.
+O endpoint e os parâmetros seguem a documentação, mas timeout no servidor Trier
+continua exigindo diagnóstico do suporte.
+
+A sincronização periódica mantém a consulta em massa documentada
+`GET /rest/integracao/produto/desconto/melhor/obter-todos-v1`, com paginação e
+o mesmo lease/intervalo. A consulta por código reduz o escopo de cada chamada,
+sem criar uma segunda API ou expor credenciais.
 
 Validação automatizada cobre a ação real de prévia até o DTO e cache privado,
 com respostas Trier interceptadas. A confirmação em ambiente real deve usar uma
