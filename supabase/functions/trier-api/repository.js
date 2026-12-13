@@ -1,6 +1,13 @@
 export function repository(db, storeId) {
   const checked = result => { if (result.error) throw Error('database_operation_failed'); return result.data; };
   return {
+    priceBaseline: async codes=>{
+      const unique=[...new Set(codes)],rows=[];
+      for(let i=0;i<unique.length;i+=100){
+        rows.push(...(checked(await db.from('trier_inventory').select('trier_reduced_code,external_price_cents,external_regular_price_cents').eq('store_id',storeId).in('trier_reduced_code',unique.slice(i,i+100)))||[]));
+      }
+      return rows;
+    },
     claim: async minutes => checked(await db.rpc('trier_claim_sync', {minutes, integrated_store:storeId})),
     apply: async (payload, lease) => checked(await db.rpc('trier_apply_inventory', {payload, run_id:lease})),
     finish: async (summary, lease) => checked(await db.rpc('trier_finish_sync', {result_summary:summary, run_id:lease})),
