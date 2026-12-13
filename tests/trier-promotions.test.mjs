@@ -36,7 +36,7 @@ test('every discount page removes stock restriction and preserves exact product 
   if(!url.pathname.includes('/desconto/'))return Response.json([source(987654)]);
   assert.equal(url.searchParams.get('removerRestricaoEstoque'),'true');pages++;
   return Response.json(url.searchParams.get('primeiroRegistro')==='0'
-   ?Array.from({length:500},(_,i)=>offer(i+1)):[offer(987654)]);
+   ?Array.from({length:250},(_,i)=>offer(i+1)):[offer(987654)]);
  }).products();
  assert.equal(pages,2);assert.equal(rows.discountStatus,'checked');assert.equal(rows[0].price,56.99);
 });
@@ -94,7 +94,15 @@ test('targeted discounts keep code boundaries, paginate, and reject partial, con
   [[offer(1,{valorVenda:50})],null],
   [[],null]
  ]){
-  const rows=await new TrierClient(settings,createOfficialContract(['1'],undefined,{targetedDiscounts:true}),async url=>Response.json(url.pathname.includes('/desconto/')?discounts:[source(1)])).products();
+  const rows=await new TrierClient(settings,createOfficialContract(['1'],undefined,{targetedDiscounts:true}),async(url,options)=>{
+   if(url.pathname.includes('/desconto/')){
+    assert.equal(options.method,'GET');assert.equal(url.pathname,'/sgfpod1/rest/integracao/produto/desconto/melhor/obter-v1');
+    assert.equal(url.searchParams.get('codigoProduto'),'1');assert.equal(url.searchParams.get('considerarTodasCondicoesPagamento'),'false');
+    assert.equal(url.searchParams.get('removerRestricaoEstoque'),'true');assert.equal(url.searchParams.get('primeiroRegistro'),'0');
+    assert.equal(url.searchParams.get('quantidadeRegistros'),'50');
+   }
+   return Response.json(url.pathname.includes('/desconto/')?discounts:[source(1)]);
+  }).products();
   assert.equal(rows[0].regularPrice,expected===null?null:63.25);
   if(discounts.some(d=>d.codigoProduto===2))assert.equal(rows.discountStatus,'unavailable');
  }
@@ -102,12 +110,14 @@ test('targeted discounts keep code boundaries, paginate, and reject partial, con
  const rows=await new TrierClient(settings,createOfficialContract(['1','2'],undefined,{targetedDiscounts:true}),async url=>{
   if(!url.pathname.includes('/desconto/'))return Response.json([source(1),source(2)]);
   calls.push([url.searchParams.get('codigoProduto'),url.searchParams.get('primeiroRegistro')]);pages++;
-  if(pages===1)return Response.json(Array.from({length:500},()=>offer(1)));
+  if(pages===1)return Response.json(Array.from({length:50},()=>offer(1)));
   return Response.json(url.searchParams.get('codigoProduto')==='1'?[]:[offer(2)]);
  }).products();
- assert.deepEqual(calls,[['1','0'],['1','500'],['2','0']]);assert.equal(rows[0].regularPrice,null);assert.equal(rows[1].regularPrice,63.25);
- const failed=await new TrierClient(settings,createOfficialContract(['1','2'],undefined,{targetedDiscounts:true}),async url=>{
+ assert.deepEqual(calls,[['1','0'],['1','50'],['2','0']]);assert.equal(rows[0].regularPrice,null);assert.equal(rows[1].regularPrice,63.25);
+ let failedAttempts=0;
+ const failed=await new TrierClient({...settings,retries:2},createOfficialContract(['1','2'],undefined,{targetedDiscounts:true}),async url=>{
   if(!url.pathname.includes('/desconto/'))return Response.json([source(1),source(2)]);
+  if(url.searchParams.get('codigoProduto')==='2')failedAttempts++;
   return url.searchParams.get('codigoProduto')==='1'?Response.json([offer(1)]):new Response('',{status:503});
- }).products();assert.equal(failed.discountStatus,'unavailable');assert.ok(failed.every(p=>p.regularPrice===null));
+ }).products();assert.equal(failedAttempts,1);assert.equal(failed.discountStatus,'unavailable');assert.ok(failed.every(p=>p.regularPrice===null));
 });
