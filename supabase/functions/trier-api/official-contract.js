@@ -2,11 +2,11 @@ import { TrierClient, TrierError, moneyToCents } from './integration.js';
 // The documented bulk endpoint avoids one request per item. Complete the scan
 // before applying anything; partial/failed scans never advertise a discount.
 async function loadDiscounts(settings, fetcher, sleep, deadline, selected, targeted=false) {
-  const discounts=new Map(), seen=new Set(), pageSize=500;
+  const discounts=new Map(), seen=new Set(), pageSize=targeted?500:250;
   const scopes=targeted?[...selected]:[null];
   for(const codeFilter of scopes)for(let offset=0;;offset+=pageSize){
     const contract={request(){const url=new URL(settings.baseUrl.replace(/\/$/,'')+'/rest/integracao/produto/desconto/melhor/'+(targeted?'obter-v1':'obter-todos-v1'));if(targeted){url.searchParams.set('codigoProduto',codeFilter);url.searchParams.set('considerarTodasCondicoesPagamento','false');}url.searchParams.set('removerRestricaoEstoque','true');url.searchParams.set('primeiroRegistro',String(offset));url.searchParams.set('quantidadeRegistros',String(pageSize));return {url:url.href,headers:{Authorization:`Bearer ${settings.token}`,Accept:'application/json'}};},decode(payload){if(!Array.isArray(payload)||payload.length>pageSize)throw Error();return payload;}};
-    const rows=await new TrierClient({...settings,maxProducts:pageSize},contract,fetcher,sleep).products({deadline});
+    const rows=await new TrierClient({...settings,maxProducts:pageSize,...(targeted?{}:{timeoutMs:Math.max(settings.timeoutMs,25000),retries:Math.min(settings.retries,1)})},contract,fetcher,sleep).products({deadline});
     if(offset+rows.length>20000)throw new TrierError('too_many_discounts');
     for(const row of rows){
       if(!Number.isSafeInteger(row.codigoProduto))throw new TrierError('unexpected_schema');
@@ -63,7 +63,7 @@ export function createOfficialContract(codes, deliveryCode = '46295', {targetedD
         }
       }
       let discounts=new Map(),discountStatus='checked',discountError=null;
-      try{discounts=await loadDiscounts(settings,fetcher,sleep,Math.min(deadline,Date.now()+Math.min(30000,Math.floor((deadline-Date.now())*.4))),new Set(result.map(p=>p.reducedCode)),targetedDiscounts);}
+      try{discounts=await loadDiscounts(settings,fetcher,sleep,(targetedDiscounts?Math.min(deadline,Date.now()+Math.min(30000,Math.floor((deadline-Date.now())*.4))):Math.min(deadline-25000,Date.now()+65000)),new Set(result.map(p=>p.reducedCode)),targetedDiscounts);}
       catch(error){discountStatus='unavailable';discountError=error instanceof TrierError?error.code:'discount_query_failed';}
       for(const item of result){
         const offer=discounts.get(item.reducedCode);item.regularPrice=null;
