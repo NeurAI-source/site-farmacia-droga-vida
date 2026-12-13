@@ -5,6 +5,7 @@ import { verifiedServerRequest, verifiedScheduledRequest } from './server-auth.j
 import { readJson, verifiedSession, panelQuota, RequestLimitError } from '../security.js';
 import { createOfficialContract, officialPolicy as policy } from './official-contract.js';
 import { discoveryAction } from './discovery.js';
+import { DiscountService } from './discount-service.js';
 export function createHandler(db, env, {background} = {}) { return async req => {
   const origin = allowedOrigin(env('SITE_ORIGINS') || env('SITE_ORIGIN'),req.headers.get('origin'));
   const headers = {'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info',...(origin ? {'Access-Control-Allow-Origin':origin} : {})};
@@ -22,14 +23,14 @@ export function createHandler(db, env, {background} = {}) { return async req => 
       if (bulk) {
         const products = publication?.catalog?.products?.filter(p => p.active) || [];
         if (!products.length) return reply({inventory:[]});
-        const {data,error} = await db.from('trier_inventory').select('product_id,variant_id,trier_reduced_code,stock_quantity,availability,external_price_cents,external_regular_price_cents,last_trier_sync_at').eq('store_id',env('TRIER_STORE_ID')).in('product_id',products.map(p=>p.id));
+        const {data,error} = await db.from('trier_inventory').select('product_id,variant_id,trier_reduced_code,stock_quantity,availability,external_price_cents,external_regular_price_cents,last_trier_sync_at,last_trier_price_sync_at').eq('store_id',env('TRIER_STORE_ID')).in('product_id',products.map(p=>p.id));
         if(error) throw error;
         const rows=(data||[]).filter(row=>row.last_trier_sync_at && products.some(p=>p.id===row.product_id && String(Number((row.variant_id?p.variants?.find(v=>v.id===row.variant_id)?.shortCode:p.shortCode)||''))===String(Number(row.trier_reduced_code))));
         return reply({inventory:rows.map(publicStock)});
       }
       const product = publication?.catalog?.products?.find((p) => String(p.id)===id && p.active);
       if (!product) return reply({error:'product_not_found'},404);
-      const {data,error} = await db.from('trier_inventory').select('product_id,variant_id,stock_quantity,availability,external_price_cents,external_regular_price_cents,last_trier_sync_at').eq('product_id',id).eq('store_id',env('TRIER_STORE_ID'));
+      const {data,error} = await db.from('trier_inventory').select('product_id,variant_id,stock_quantity,availability,external_price_cents,external_regular_price_cents,last_trier_sync_at,last_trier_price_sync_at').eq('product_id',id).eq('store_id',env('TRIER_STORE_ID'));
       if (error) throw error;
       return reply({inventory:(data || []).filter(row => row.last_trier_sync_at && (row.variant_id===0 || product.variants?.some((v)=>v.id===row.variant_id))).map(publicStock)});
     }
@@ -54,11 +55,26 @@ export function createHandler(db, env, {background} = {}) { return async req => 
       return reply(await discoveryAction({body,db,env,user:registrationUser}));
     }
     if(!internal&&!['admin','owner'].includes(memberRole))return reply({error:'forbidden'},403);
-    if(scheduled&&body.action!=='sync')return reply({error:'forbidden'},403);
+    if(scheduled&&!['sync','discount-sync'].includes(body.action))return reply({error:'forbidden'},403);
     if (body.action==='status') {
       const {data,error} = await db.from('trier_sync_state').select('run_id,started_at,finished_at,lease_until,summary').eq('id',1).single();
       if (error) throw error;
-      return reply({enabled:env('TRIER_INTEGRATION_ENABLED')==='true',contractReady:!!env('TRIER_API_TOKEN'),...data});
+      const {data:discountSync,error:discountError}=await db.from('trier_discount_sync_state').select('run_id,started_at,finished_at,lease_until,cursor_code,summary').eq('id',1).single();
+      if(discountError)throw discountError;
+      return reply({enabled:env('TRIER_INTEGRATION_ENABLED')==='true',contractReady:!!env('TRIER_API_TOKEN'),...data,discountSync});
+    }
+    if (body.action==='discount-sync') {
+      const settings=config(env);
+      if(!settings.enabled || (internal && !settings.syncEnabled)) return reply({status:'disabled'});
+      const repo=repository(db,settings.storeId);
+      const discountService=new DiscountService({settings:{...settings,intervalMinutes:Math.min(settings.intervalMinutes,5)},
+        clientForCodes:codes=>new TrierClient(settings,createOfficialContract([...codes],env('TRIER_DELIVERY_PRODUCT_CODE')||'46295',{targetedDiscounts:true})),
+        repository:repo,policy,log:entry=>console.log(JSON.stringify(entry))});
+      if(background){
+        background(discountService.refresh({periodic:internal}).catch(()=>console.error('trier_discount_background_sync_failed')));
+        return reply({status:'started'},202);
+      }
+      return reply(await discountService.refresh({periodic:internal}));
     }
     if (body.action!=='sync') return reply({error:'invalid_action'},400);
     const settings=config(env);
@@ -71,7 +87,7 @@ export function createHandler(db, env, {background} = {}) { return async req => 
       if(error) throw error;
       codes=(data||[]).map(row=>row.trier_reduced_code).filter(Boolean);
     }
-    const officialContract=createOfficialContract(codes,env('TRIER_DELIVERY_PRODUCT_CODE')||'46295');
+    const officialContract=createOfficialContract(codes,env('TRIER_DELIVERY_PRODUCT_CODE')||'46295',{discountsEnabled:false});
     const repo=repository(db,settings.storeId);
     if(background) {
       const lease=await repo.claim(settings.intervalMinutes);

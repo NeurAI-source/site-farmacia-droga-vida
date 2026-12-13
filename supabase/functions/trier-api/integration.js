@@ -117,7 +117,30 @@ export function mapProduct(input, policy, storeId, fetchedAt = new Date().toISOS
 }
 export function publicStock(row) {
   return { productId: row.product_id, variantId: row.variant_id || null, stockQuantity: row.stock_quantity,
-    available: row.availability, priceCents: row.external_price_cents, regularPriceCents:row.external_regular_price_cents, lastUpdatedAt: row.last_trier_sync_at };
+    available: row.availability, priceCents: row.external_price_cents, regularPriceCents:row.external_regular_price_cents,
+    lastUpdatedAt: row.last_trier_sync_at, priceUpdatedAt: row.last_trier_price_sync_at || row.last_trier_sync_at };
+}
+// Compare complete, verified discount results against the current store cache before writes.
+// A widespread disappearance of offers or extreme price movement requires review.
+export function reviewPriceBatch(items, baseline, policy) {
+  const byCode=new Map(baseline.map(row=>[String(row.trier_reduced_code),row]));
+  let compared=0, promotions=0, removed=0, extreme=0, changes=0;
+  for(const item of items){
+    const prior=byCode.get(String(item.reducedCode));
+    const previous=Number(prior?.external_price_cents);
+    if(!Number.isSafeInteger(previous)||previous<=0)continue;
+    let price,regular;
+    try{price=moneyToCents(item.price,policy.priceUnit);regular=item.regularPrice==null?null:moneyToCents(item.regularPrice,policy.priceUnit);}catch{continue;}
+    if(price<=0)continue;
+    compared++;
+    const previousRegular=Number(prior.external_regular_price_cents);
+    if(price!==previous || (regular??0)!==previousRegular)changes++;
+    const verifiedPromotionEnd=previousRegular>previous&&regular==null&&price===previousRegular;
+    if(previousRegular>previous){promotions++;if(!(regular>price)&&!verifiedPromotionEnd)removed++;}
+    if(Math.abs(price-previous)/previous>=0.5&&!verifiedPromotionEnd)extreme++;
+  }
+  const reason=removed>=Math.max(20,Math.ceil(promotions*.25))?'mass_discount_removal':extreme>=Math.max(20,Math.ceil(compared*.15))?'mass_extreme_price_change':null;
+  return {reason,compared,promotions,removed,extreme,changes};
 }
 export class InventoryService {
   constructor({client, repository, policy, settings, log = (_entry) => {}}) { Object.assign(this,{client,repository,policy,settings,log}); }
@@ -131,7 +154,18 @@ export class InventoryService {
     try {
       const items = await this.client.products({deadline}); result.received = items.length;
       if(items.discountStatus)result.discountStatus=items.discountStatus;
+      if(items.discountError)result.discountError=items.discountError;
+      if(items.discountStatus==='unavailable')result.priceUpdatesPaused=true;
       if (items.length > (this.settings.maxProducts ?? 10000)) throw new TrierError('too_many_products');
+      if(items.discountStatus==='checked' && typeof this.repository.priceBaseline==='function'){
+        try{
+          const baseline=await this.repository.priceBaseline(items.map(item=>item.reducedCode).filter(Boolean));
+          const review=reviewPriceBatch(items,baseline,this.policy);
+          result.candidatePriceChanges=review.changes;
+          result.discountRemovals=review.removed;
+          if(review.reason){result.priceUpdatesPaused=true;result.priceGuardReason=review.reason;}
+        }catch{result.priceUpdatesPaused=true;result.priceGuardReason='price_baseline_unavailable';}
+      }
       // Bound database round trips, not provider requests. Each existing RPC
       // still validates the shared lease and atomically records its audit.
       let next=0,halt;
@@ -140,7 +174,8 @@ export class InventoryService {
           const item=items[next++];
           try{
             remaining(deadline);
-            const mapped=mapProduct(item,this.policy,this.settings.storeId);
+            const mapped=mapProduct(result.priceUpdatesPaused?{...item,price:undefined,regularPrice:undefined}:item,this.policy,this.settings.storeId);
+            if(result.priceUpdatesPaused){delete mapped.priceCents;delete mapped.regularPriceCents;}
             remaining(deadline);
             const updated=await this.repository.apply(mapped,lease);
             if(updated)result.updated++;else result.skipped++;
