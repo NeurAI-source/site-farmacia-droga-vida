@@ -131,6 +131,8 @@ export class InventoryService {
     try {
       const items = await this.client.products({deadline}); result.received = items.length;
       if(items.discountStatus)result.discountStatus=items.discountStatus;
+      if(items.discountError)result.discountError=items.discountError;
+      if(items.discountStatus==='unavailable')result.priceUpdatesPaused=true;
       if (items.length > (this.settings.maxProducts ?? 10000)) throw new TrierError('too_many_products');
       // Bound database round trips, not provider requests. Each existing RPC
       // still validates the shared lease and atomically records its audit.
@@ -140,7 +142,8 @@ export class InventoryService {
           const item=items[next++];
           try{
             remaining(deadline);
-            const mapped=mapProduct(item,this.policy,this.settings.storeId);
+            const mapped=mapProduct(items.discountStatus==='unavailable'?{...item,price:undefined,regularPrice:undefined}:item,this.policy,this.settings.storeId);
+            if(items.discountStatus==='unavailable'){delete mapped.priceCents;delete mapped.regularPriceCents;}
             remaining(deadline);
             const updated=await this.repository.apply(mapped,lease);
             if(updated)result.updated++;else result.skipped++;
