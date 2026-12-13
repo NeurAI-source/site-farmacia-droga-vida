@@ -6,6 +6,7 @@ async function loadDiscounts(settings, fetcher, sleep, deadline, selected, targe
   const scopes=targeted?[...selected]:[null];
   for(const codeFilter of scopes)for(let offset=0;;offset+=pageSize){
     const contract={request(){const url=new URL(settings.baseUrl.replace(/\/$/,'')+'/rest/integracao/produto/desconto/melhor/'+(targeted?'obter-v1':'obter-todos-v1'));if(targeted){url.searchParams.set('codigoProduto',codeFilter);url.searchParams.set('considerarTodasCondicoesPagamento','false');}url.searchParams.set('removerRestricaoEstoque','true');url.searchParams.set('primeiroRegistro',String(offset));url.searchParams.set('quantidadeRegistros',String(pageSize));return {url:url.href,headers:{Authorization:`Bearer ${settings.token}`,Accept:'application/json'}};},decode(payload){if(!Array.isArray(payload)||payload.length>pageSize)throw Error();return payload;}};
+    if(targeted&&offset===0)await sleep(300);
     const rows=await new TrierClient({...settings,maxProducts:pageSize,...(targeted?{}:{timeoutMs:Math.max(settings.timeoutMs,25000),retries:Math.min(settings.retries,1)})},contract,fetcher,sleep).products({deadline});
     if(offset+rows.length>20000)throw new TrierError('too_many_discounts');
     for(const row of rows){
@@ -22,9 +23,9 @@ async function loadDiscounts(settings, fetcher, sleep, deadline, selected, targe
   }
   return discounts;
 }
-// Trier SGF LTS 1.5.22: /rest + documented OpenAPI paths. Array
+// Trier SGF LTS OpenAPI: /rest + documented paths. Array
 // filters use form/explode (repeated codigo), not comma-separated codes.
-export function createOfficialContract(codes, deliveryCode = '46295', {targetedDiscounts=false} = {}) {
+export function createOfficialContract(codes, deliveryCode = '46295', {targetedDiscounts=false, discountsEnabled=true} = {}) {
   const selected = [...new Set(codes.filter(c => /^\d{1,12}$/.test(String(c))).map(c => String(Number(c))))].filter(c => c !== deliveryCode);
   return {
     async load(settings, fetcher, sleep, deadline) {
@@ -62,10 +63,13 @@ export function createOfficialContract(codes, deliveryCode = '46295', {targetedD
           if (rows.length < 50) break;
         }
       }
-      let discounts=new Map(),discountStatus='checked',discountError=null;
-      try{discounts=await loadDiscounts(settings,fetcher,sleep,(targetedDiscounts?Math.min(deadline,Date.now()+Math.min(30000,Math.floor((deadline-Date.now())*.4))):Math.min(deadline-25000,Date.now()+65000)),new Set(result.map(p=>p.reducedCode)),targetedDiscounts);}
-      catch(error){discountStatus='unavailable';discountError=error instanceof TrierError?error.code:'discount_query_failed';}
+      let discounts=new Map(),discountStatus=discountsEnabled?'checked':'not_checked',discountError=null;
+      if(discountsEnabled){
+        try{discounts=await loadDiscounts(settings,fetcher,sleep,(targetedDiscounts?Math.min(deadline,Date.now()+Math.min(60000,Math.floor((deadline-Date.now())*.75))):Math.min(deadline-25000,Date.now()+65000)),new Set(result.map(p=>p.reducedCode)),targetedDiscounts);}
+        catch(error){discountStatus='unavailable';discountError=error instanceof TrierError?error.code:'discount_query_failed';}
+      }
       for(const item of result){
+        if(!discountsEnabled){item.price=undefined;continue;}
         const offer=discounts.get(item.reducedCode);item.regularPrice=null;
         // Attach the documented regular price even when the current price already
         // equals the promotion. Never apply another percentage or replace a different ecommerce price.

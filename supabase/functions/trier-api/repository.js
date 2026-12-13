@@ -11,5 +11,18 @@ export function repository(db, storeId) {
     claim: async minutes => checked(await db.rpc('trier_claim_sync', {minutes, integrated_store:storeId})),
     apply: async (payload, lease) => checked(await db.rpc('trier_apply_inventory', {payload, run_id:lease})),
     finish: async (summary, lease) => checked(await db.rpc('trier_finish_sync', {result_summary:summary, run_id:lease})),
+    claimDiscount: async minutes => checked(await db.rpc('trier_claim_discount_sync', {minutes, integrated_store:storeId})),
+    discountBatch: async (cursor, limit) => {
+      const read = async after => {
+        let query = db.from('trier_inventory').select('trier_reduced_code,external_price_cents,external_regular_price_cents')
+          .eq('store_id',storeId).not('trier_reduced_code','is',null).order('trier_reduced_code',{ascending:true}).limit(limit);
+        if (after) query = query.gt('trier_reduced_code',after);
+        return checked(await query) || [];
+      };
+      const rows = await read(cursor);
+      return rows.length || !cursor ? rows : read(null);
+    },
+    applyDiscountBatch: async (payloads, lease) => checked(await db.rpc('trier_apply_discount_batch', {payloads, run_id:lease})),
+    finishDiscount: async (summary, lease, cursor) => checked(await db.rpc('trier_finish_discount_sync', {result_summary:summary, run_id:lease, next_cursor:cursor})),
   };
 }

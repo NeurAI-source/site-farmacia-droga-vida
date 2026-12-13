@@ -117,11 +117,12 @@ export function mapProduct(input, policy, storeId, fetchedAt = new Date().toISOS
 }
 export function publicStock(row) {
   return { productId: row.product_id, variantId: row.variant_id || null, stockQuantity: row.stock_quantity,
-    available: row.availability, priceCents: row.external_price_cents, regularPriceCents:row.external_regular_price_cents, lastUpdatedAt: row.last_trier_sync_at };
+    available: row.availability, priceCents: row.external_price_cents, regularPriceCents:row.external_regular_price_cents,
+    lastUpdatedAt: row.last_trier_sync_at, priceUpdatedAt: row.last_trier_price_sync_at || row.last_trier_sync_at };
 }
 // Compare complete, verified discount results against the current store cache before writes.
 // A widespread disappearance of offers or extreme price movement requires review.
-function reviewPriceBatch(items, baseline, policy) {
+export function reviewPriceBatch(items, baseline, policy) {
   const byCode=new Map(baseline.map(row=>[String(row.trier_reduced_code),row]));
   let compared=0, promotions=0, removed=0, extreme=0, changes=0;
   for(const item of items){
@@ -134,8 +135,9 @@ function reviewPriceBatch(items, baseline, policy) {
     compared++;
     const previousRegular=Number(prior.external_regular_price_cents);
     if(price!==previous || (regular??0)!==previousRegular)changes++;
-    if(previousRegular>previous){promotions++;if(!(regular>price))removed++;}
-    if(Math.abs(price-previous)/previous>=0.5)extreme++;
+    const verifiedPromotionEnd=previousRegular>previous&&regular==null&&price===previousRegular;
+    if(previousRegular>previous){promotions++;if(!(regular>price)&&!verifiedPromotionEnd)removed++;}
+    if(Math.abs(price-previous)/previous>=0.5&&!verifiedPromotionEnd)extreme++;
   }
   const reason=removed>=Math.max(20,Math.ceil(promotions*.25))?'mass_discount_removal':extreme>=Math.max(20,Math.ceil(compared*.15))?'mass_extreme_price_change':null;
   return {reason,compared,promotions,removed,extreme,changes};
