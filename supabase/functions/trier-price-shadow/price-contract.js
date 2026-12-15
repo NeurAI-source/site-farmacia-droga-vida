@@ -126,7 +126,13 @@ export async function fetchPriceSource(settings, source, code, {fetcher=fetch,sl
       },
       decode(payload){if(!Array.isArray(payload)||payload.length>pageSize)throw Error();return payload;}
     };
-    const rows=await new TrierClient({...settings,timeoutMs:25000,retries:Math.min(settings.retries,1),maxProducts:pageSize},contract,fetcher,sleep).products({deadline});
+    const rows=await new TrierClient({...settings,
+      // A 25 s retry never lets a slow best-discount query finish. The payment
+      // condition route took 46 s in a real branch-2 probe, so give best one
+      // bounded 55 s attempt instead of two short attempts.
+      timeoutMs:source==='best'?55000:25000,
+      retries:source==='best'?0:Math.min(settings.retries,1),
+      maxProducts:pageSize},contract,fetcher,sleep).products({deadline});
     observations.push(...parsePriceRows(source,rows,code,settings.storeId).map((row,i)=>({...row,offer_key:String(offset+i)})));
     if(rows.length<pageSize)return observations;
   }
