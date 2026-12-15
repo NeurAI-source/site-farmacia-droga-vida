@@ -7,7 +7,7 @@ async function loadDiscounts(settings, fetcher, sleep, deadline, selected, targe
   for(const codeFilter of scopes)for(let offset=0;;offset+=pageSize){
     const contract={request(){const url=new URL(settings.baseUrl.replace(/\/$/,'')+'/rest/integracao/produto/desconto/melhor/'+(targeted?'obter-v1':'obter-todos-v1'));if(targeted){url.searchParams.set('codigoProduto',codeFilter);url.searchParams.set('considerarTodasCondicoesPagamento','false');}url.searchParams.set('removerRestricaoEstoque','true');url.searchParams.set('primeiroRegistro',String(offset));url.searchParams.set('quantidadeRegistros',String(pageSize));return {url:url.href,headers:{Authorization:`Bearer ${settings.token}`,Accept:'application/json'}};},decode(payload){if(!Array.isArray(payload)||payload.length>pageSize)throw Error();return payload;}};
     if(targeted&&offset===0)await sleep(300);
-    const rows=await new TrierClient({...settings,maxProducts:pageSize,timeoutMs:Math.max(settings.timeoutMs,25000),retries:targeted?0:Math.min(settings.retries,1)},contract,fetcher,sleep).products({deadline});
+    const rows=await new TrierClient({...settings,maxProducts:pageSize,timeoutMs:targeted?55000:Math.max(settings.timeoutMs,25000),retries:targeted?0:Math.min(settings.retries,1)},contract,fetcher,sleep).products({deadline});
     if(offset+rows.length>20000)throw new TrierError('too_many_discounts');
     for(const row of rows){
       if(!Number.isSafeInteger(row.codigoProduto))throw new TrierError('unexpected_schema');
