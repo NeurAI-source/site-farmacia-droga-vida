@@ -64,7 +64,7 @@ test('timeout rejects the source rather than returning partial prices',async()=>
 });
 
 test('release preview blocks incomplete runs, unconfirmed offers and promotion removal',()=>{
-  const run={id:'run-1',store_id:'2',reduced_code:code,requested_sources:['product','best'],status:'complete'};
+  const run={id:'run-1',store_id:'2',reduced_code:code,requested_sources:['product','best'],status:'complete',finished_at:new Date().toISOString()};
   const product={...parsePriceRows('product',[base],code,storeId)[0],run_id:run.id};
   const offer={...parsePriceRows('best',[best],code,storeId)[0],run_id:run.id};
   const previous=[{trier_reduced_code:code,external_price_cents:999,external_regular_price_cents:2841}];
