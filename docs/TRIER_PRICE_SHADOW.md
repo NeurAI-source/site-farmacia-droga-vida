@@ -1,9 +1,15 @@
 # Trier SGF: reconstrução dos preços em paralelo
 
+## Regra ativa confirmada pela loja em 15/12/2026
+
+O De/Por normal do site para a filial 2 vem exclusivamente da rota `produto/obter-v1`: **De = `valorVenda`** e **Por = `valorVenda` com `percentualDesconto` aplicado**, arredondado a centavos. Percentual nulo ou zero mostra apenas preço simples. A rota `best` e outras campanhas não alimentam esse De/Por. O código 45951 devolveu `valorVenda=63,25` e `percentualDesconto=9,9` na filial 2; a API pública foi conferida com De R$ 63,25 e Por R$ 56,99. O código 4026 devolveu 28,41 e 64,84%, resultando em R$ 9,99. 
+
+A `trier-api` ativa v35 processa até 15 códigos por ciclo usando apenas a rota de produto e grava preço com auditoria. O cron de preços está ativo em `1-59/5 * * * *`, após o cron de estoque. O primeiro lote v35 processou 15 códigos sem erro; seis receberam De/Por. A primeira passagem dos 441 vínculos ainda está em andamento. A função paralela `trier-price-shadow` permanece apenas para diagnóstico e não publica campanhas.
+
 ## Estado verificado em 14/12/2026
 
 - Projeto Supabase `bzhsnoqlbhjaaheugpku`, filial configurada `2`, 441 vínculos em `trier_inventory`.
-- A função ativa `trier-api` está na versão 34 desde 15/12/2026: o agendador de descontos usa um código por ciclo e até 55 s para a rota `best`. O cron de descontos foi deslocado para o minuto 1 de cada janela de cinco minutos (`1-59/5 * * * *`), após o cron de estoque; a cadência continua de cinco minutos. O PR #90 já foi incorporado à `main`; o PR #94 permanece aberto. A sincronização de estoque é independente e continua ativa.
+- Historicamente, a v34 usou um código por ciclo e até 55 s para a rota `best`; essa abordagem foi substituída pela regra ativa acima. O PR #90 já foi incorporado à `main`; o PR #94 permanece aberto. A sincronização de estoque é independente e continua ativa.
 - Nenhum dos 441 vínculos tinha `external_regular_price_cents` ou `last_trier_price_sync_at`. A última execução de descontos consultou 15 códigos e terminou com `timeout`, sem atualizar preço.
 - As sondagens do projeto registraram timeout em `desconto/melhor/obter-v1` (até 25 s), `desconto/vigencia/obter-v1`, `desconto/encarte/obter-v1` e `desconto/melhor/obter-alterados-v1`. Uma consulta de `precificacao/obter-todos-v1` respondeu zero registros. Isso não comprova ausência de promoções.
 - A Trier informou por escrito que cada filial precisa do próprio token e que não fornece ambiente de testes separado. O token da filial 2 delimita as consultas feitas aqui; nunca misturar filiais nem inferir `codigoFilial` a partir de um token de outra unidade.
