@@ -67,7 +67,7 @@ export function createHandler(db, env, {background} = {}) { return async req => 
       const settings=config(env);
       if(!settings.enabled || (internal && !settings.syncEnabled)) return reply({status:'disabled'});
       const repo=repository(db,settings.storeId);
-      const discountService=new DiscountService({settings:{...settings,intervalMinutes:Math.min(settings.intervalMinutes,5)},
+      const discountService=new DiscountService({settings:{...settings,intervalMinutes:1},
         clientForCodes:codes=>new TrierClient(settings,createOfficialContract([...codes],env('TRIER_DELIVERY_PRODUCT_CODE')||'46295',{regularDiscounts:true,discountsEnabled:false})),
         repository:repo,policy,log:entry=>console.log(JSON.stringify(entry))});
       if(background){
