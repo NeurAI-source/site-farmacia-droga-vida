@@ -1,6 +1,7 @@
 import { TrierError, moneyToCents, reviewPriceBatch } from './integration.js';
 
-const BATCH_SIZE = 15;
+// Product prices and their regular discount arrive in the same fast query.
+const BATCH_SIZE = 30;
 
 export class DiscountService {
   constructor({settings, clientForCodes, repository, policy, log = () => {}}) {
@@ -72,3 +73,4 @@ export class DiscountService {
     return result;
   }
 }
+
