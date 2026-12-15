@@ -1,4 +1,18 @@
 import { TrierClient, TrierError, moneyToCents } from './integration.js';
+// The merchant's regular WhatsApp price is the branch's sale price with the
+// product discount percentage applied. Keep the calculation in integer cents.
+export function regularDiscountPrice(product) {
+  const regular=moneyToCents(product.valorVenda,'decimal');
+  if(regular<=0)throw new TrierError('invalid_price');
+  const raw=product.percentualDesconto ?? 0;
+  const match=/^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(String(raw));
+  if(!match)throw new TrierError('invalid_product_discount');
+  const basisPoints=Number(match[1])*100+Number((match[2]||'').padEnd(2,'0'));
+  if(basisPoints<0||basisPoints>=10000)throw new TrierError('invalid_product_discount');
+  const sale=Math.floor((regular*(10000-basisPoints)+5000)/10000);
+  if(sale<=0)throw new TrierError('invalid_price');
+  return {price:sale/100,regularPrice:basisPoints>0&&sale<regular?regular/100:null};
+}
 // The documented bulk endpoint avoids one request per item. Complete the scan
 // before applying anything; partial/failed scans never advertise a discount.
 async function loadDiscounts(settings, fetcher, sleep, deadline, selected, targeted=false) {
@@ -25,7 +39,7 @@ async function loadDiscounts(settings, fetcher, sleep, deadline, selected, targe
 }
 // Trier SGF LTS OpenAPI: /rest + documented paths. Array
 // filters use form/explode (repeated codigo), not comma-separated codes.
-export function createOfficialContract(codes, deliveryCode = '46295', {targetedDiscounts=false, discountsEnabled=true} = {}) {
+export function createOfficialContract(codes, deliveryCode = '46295', {targetedDiscounts=false, discountsEnabled=true, regularDiscounts=false} = {}) {
   const selected = [...new Set(codes.filter(c => /^\d{1,12}$/.test(String(c))).map(c => String(Number(c))))].filter(c => c !== deliveryCode);
   return {
     async load(settings, fetcher, sleep, deadline) {
@@ -51,8 +65,10 @@ export function createOfficialContract(codes, deliveryCode = '46295', {targetedD
             if (!Number.isSafeInteger(p.codigo) || !chunk.includes(String(p.codigo)) || seen.has(p.codigo)) throw new TrierError('unexpected_schema');
             seen.add(p.codigo);
             if (typeof p.ativo !== 'boolean' || typeof p.integracaoEcommerce !== 'boolean') throw new TrierError('unexpected_schema');
+            const regularPricing=regularDiscounts?regularDiscountPrice(p):null;
             result.push({ reducedCode: String(p.codigo), ean: /^\d{8,14}$/.test(String(p.codigoBarras)) ? String(p.codigoBarras) : undefined,
-              name: p.nomeEcommerce || p.nome, price: p.valorVendaEcommerce ?? p.valorVenda,
+              name: p.nomeEcommerce || p.nome, price: regularPricing?regularPricing.price:p.valorVendaEcommerce ?? p.valorVenda,
+              ...(regularPricing?{regularPrice:regularPricing.regularPrice}:{}),
               stockQuantity: p.quantidadeEstoqueEcommerce ?? p.quantidadeEstoque,
               // This storefront accepts WhatsApp pre-orders, not ERP ecommerce
               // sales. Ecommerce opt-in is independent of active stock; the
@@ -63,12 +79,13 @@ export function createOfficialContract(codes, deliveryCode = '46295', {targetedD
           if (rows.length < 50) break;
         }
       }
-      let discounts=new Map(),discountStatus=discountsEnabled?'checked':'not_checked',discountError=null;
-      if(discountsEnabled){
+      let discounts=new Map(),discountStatus=regularDiscounts||discountsEnabled?'checked':'not_checked',discountError=null;
+      if(discountsEnabled&&!regularDiscounts){
         try{discounts=await loadDiscounts(settings,fetcher,sleep,(targetedDiscounts?Math.min(deadline,Date.now()+Math.min(60000,Math.floor((deadline-Date.now())*.75))):Math.min(deadline-25000,Date.now()+65000)),new Set(result.map(p=>p.reducedCode)),targetedDiscounts);}
         catch(error){discountStatus='unavailable';discountError=error instanceof TrierError?error.code:'discount_query_failed';}
       }
       for(const item of result){
+        if(regularDiscounts)continue;
         if(!discountsEnabled){item.price=undefined;continue;}
         const offer=discounts.get(item.reducedCode);item.regularPrice=null;
         // Attach the documented regular price even when the current price already
@@ -82,3 +99,4 @@ export function createOfficialContract(codes, deliveryCode = '46295', {targetedD
   };
 }
 export const officialPolicy = { priceUnit: 'decimal', isSellable: status => status === 'sellable' };
+
