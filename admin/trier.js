@@ -7,7 +7,7 @@ export function mountTrierStatus(member) {
   const message=panel.querySelector('[data-status]'),discountMessage=panel.querySelector('[data-discount-status]'),button=panel.querySelector('button');
   let timer,tracking=null;
   const action=name=>invokeAdminRequest(client,'trier-api',{body:{action:name}});
-  const running=data=>data.run_id && Date.parse(data.lease_until)>Date.now() && (!data.finished_at||Date.parse(data.started_at)>Date.parse(data.finished_at));
+  const running=data=>!!data?.run_id && Date.parse(data.lease_until)>Date.now() && (!data.finished_at||Date.parse(data.started_at)>Date.parse(data.finished_at));
   function draw(data){
     message.style.color='';
     if(!data.enabled){message.textContent='Integração desativada.';discountMessage.textContent='Consulta de descontos desativada.';button.disabled=true;return;}
