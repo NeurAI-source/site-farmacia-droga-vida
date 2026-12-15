@@ -1,6 +1,8 @@
 import { TrierError, moneyToCents, reviewPriceBatch } from './integration.js';
 
-const BATCH_SIZE = 15;
+// A targeted best-discount read can take about 40 s. Keep one product per
+// scheduled run so the bounded deadline does not invalidate a whole batch.
+const BATCH_SIZE = 1;
 
 export class DiscountService {
   constructor({settings, clientForCodes, repository, policy, log = () => {}}) {
