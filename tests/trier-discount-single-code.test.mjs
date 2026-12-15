@@ -6,7 +6,7 @@ test('scheduled discount sync advances one code with an audited payload',async()
   const calls=[];
   const repository={
     claimDiscount:async()=>({run_id:'run-1',cursor_code:null}),
-    discountBatch:async(cursor,limit)=>{assert.equal(cursor,null);assert.equal(limit,15);return [{trier_reduced_code:'4026',external_price_cents:2841,external_regular_price_cents:null}];},
+    discountBatch:async(cursor,limit)=>{assert.equal(cursor,null);assert.equal(limit,30);return [{trier_reduced_code:'4026',external_price_cents:2841,external_regular_price_cents:null}];},
     applyDiscountBatch:async(payloads,runId)=>{calls.push({payloads,runId});return payloads.length;},
     finishDiscount:async(result,runId,cursor)=>{calls.push({result,runId,cursor});}
   };
