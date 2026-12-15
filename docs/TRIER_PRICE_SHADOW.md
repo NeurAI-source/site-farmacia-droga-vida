@@ -4,7 +4,7 @@
 
 O De/Por normal do site para a filial 2 vem exclusivamente da rota `produto/obter-v1`: **De = `valorVenda`** e **Por = `valorVenda` com `percentualDesconto` aplicado**, arredondado a centavos. Percentual nulo ou zero mostra apenas preço simples. A rota `best` e outras campanhas não alimentam esse De/Por. O código 45951 devolveu `valorVenda=63,25` e `percentualDesconto=9,9` na filial 2; a API pública foi conferida com De R$ 63,25 e Por R$ 56,99. O código 4026 devolveu 28,41 e 64,84%, resultando em R$ 9,99. 
 
-A `trier-api` ativa v35 processa até 15 códigos por ciclo usando apenas a rota de produto e grava preço com auditoria. O cron de preços está ativo em `1-59/5 * * * *`, após o cron de estoque. O primeiro lote v35 processou 15 códigos sem erro; seis receberam De/Por. A primeira passagem dos 441 vínculos ainda está em andamento. A função paralela `trier-price-shadow` permanece apenas para diagnóstico e não publica campanhas.
+A `trier-api` ativa v36 processa até 15 códigos por ciclo usando apenas a rota de produto e grava preço com auditoria. O cron de preços está ativo a cada minuto (`* * * * *`), com trava compartilhada com o estoque. O primeiro lote v35 processou 15 códigos sem erro; seis receberam De/Por. Os primeiros 45 códigos foram conferidos sem erro. A primeira passagem dos 441 vínculos ainda está em andamento. A função paralela `trier-price-shadow` permanece apenas para diagnóstico e não publica campanhas.
 
 ## Estado verificado em 14/12/2026
 
