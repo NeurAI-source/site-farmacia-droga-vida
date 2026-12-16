@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { randomBytes, createCipheriv, createDecipheriv, publicEncrypt, privateDecrypt, constants, createHash, createPublicKey } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
@@ -158,17 +158,26 @@ export async function collectBackup({ url, serviceKey, fetcher = fetch, progress
 async function main() {
   if (process.argv[2] === 'restore') {
     if (!process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE || !process.argv[3] || !process.argv[4]) throw Error('Restore requires private-key file, encrypted input and explicit output path');
-    const backup = decryptBackup(await readFile(process.argv[3], 'utf8'), await readFile(process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE, 'utf8'));
-    await writeFile(process.argv[4], JSON.stringify(backup, null, 2), { flag: 'wx', mode: 0o600 });
-    console.log('Recovery verified; application data written to the requested file. Database unchanged.');
+    const privateKey = await readFile(process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE, 'utf8');
+    if ((await stat(process.argv[3])).isDirectory()) {
+      await (await import('./segmented-backup.mjs')).recoverSegmentedBackup({ input: process.argv[3], output: process.argv[4], privateKey, progress: message => console.log(message) });
+    } else {
+      const backup = decryptBackup(await readFile(process.argv[3], 'utf8'), privateKey);
+      await writeFile(process.argv[4], JSON.stringify(backup, null, 2), { flag: 'wx', mode: 0o600 });
+    }
+    console.log('Recovery verified. Database unchanged.');
+  } else if (process.argv[2] === 'verify') {
+    if (!process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE || !process.argv[3]) throw Error('Verification requires private-key file and encrypted input directory');
+    await (await import('./segmented-backup.mjs')).recoverSegmentedBackup({ input: process.argv[3], privateKey: await readFile(process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE, 'utf8'), verifyOnly: true, progress: message => console.log(message) });
   } else if (process.argv[2] === 'backup') {
     const publicKey = process.env.SECURITY_BACKUP_PUBLIC_KEY || await readFile(new URL('../security/backup-public.pem', import.meta.url), 'utf8');
-    const options = { url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY, progress: message=>console.log(message) };
-    const backup = process.env.BACKUP_MEDIA_CACHE_DIR
-      ? await (await import('./incremental-backup.mjs')).collectIncrementalBackup({ ...options, publicKey, cacheDir: process.env.BACKUP_MEDIA_CACHE_DIR })
-      : await collectBackup(options);
-    await writeFile(process.argv[3] || 'application-backup.enc', encryptBackup(backup, publicKey), { flag: 'wx', mode: 0o600 });
+    await (await import('./segmented-backup.mjs')).createSegmentedBackup({ url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY, publicKey, output: process.argv[3] || 'application-backup.enc', progress: message => console.log(message) });
     console.log('Encrypted application backup completed.');
-  } else throw Error('Usage: backup.mjs backup [encrypted-output] | restore encrypted-input explicit-json-output');
+  } else throw Error('Usage: backup.mjs backup [encrypted-output-directory] | verify encrypted-input-directory | restore encrypted-input explicit-output');
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(error => { console.error(/^Backup (?:HTTP \d+|unavailable): (?:[a-z_]+|storage)$/.test(error?.message)?error.message:'Backup/recovery failed; no complete backup can be claimed. Check configuration and limits.'); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(error => {
+  const message = error?.message || '';
+  const safe = /^(?:Backup (?:HTTP \d+|unavailable|page exceeds 16 MiB): [a-z_]+|(?:Missing exact row count|Invalid backup (?:response|page|rows|cursor)|Row count changed during backup|Credential material detected|Duplicate storage folder): [a-z_]+|(?:Exporting|Table|Bucket|Verified table) [a-z_]+:?[ a-z=0-9,]*|(?:Invalid|Incomplete|Recovered|Backup manifest|Backup segment|Table count|Total row count|Storage changed|Recovery output|Backup output)[A-Za-z 0-9-]*)$/.test(message);
+  console.error(safe ? message : 'Backup/recovery failed; no complete backup can be claimed. Check configuration and integrity.');
+  process.exitCode = 1;
+});
