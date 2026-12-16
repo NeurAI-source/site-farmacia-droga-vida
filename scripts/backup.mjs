@@ -6,7 +6,8 @@ export const TABLES = Object.freeze({
   team_members: 'user_id', catalog_draft: 'id', publications: 'id', site_visits: 'day,session_id',
   price_batches: 'id', registration_batches:'id',registration_history:'id',category_history: 'id', panel_role_creation: 'role', panel_access_history: 'id', campaign_assets: 'id', campaigns: 'id', campaign_pages: 'campaign_id,position',
   product_content_history: 'product_id,catalog_version', product_ai_usage: 'id',
-  trier_inventory: 'product_id,variant_id', trier_sync_state: 'id', trier_inventory_audit: 'id',
+  trier_inventory: 'product_id,variant_id', trier_sync_state: 'id', trier_discount_sync_state: 'id', trier_inventory_audit: 'id',
+  trier_price_runs: 'id', trier_price_observations: 'run_id,source,offer_key',
   banners: 'id', categories: 'id', deliveries: 'id', delivery_drivers: 'user_id',
   delivery_events: 'id', delivery_staff: 'user_id', driver_locations: 'driver_id',
   products: 'id', promotions: 'id', site_settings: 'id'
@@ -27,7 +28,7 @@ export function validateBackup(value) {
   const encryptedMedia = value?.version === 2 && value.kind === 'application-data-encrypted-media';
   if ((!encryptedMedia && (value?.version !== 1 || value.kind !== 'application-data')) || !Number.isFinite(Date.parse(value.createdAt)) || !value.tables || !Array.isArray(value.storage)) throw Error('Invalid application backup');
   // Backups made before classification history existed remain recoverable.
-  const additive=['category_history','panel_role_creation','panel_access_history','registration_batches','registration_history'];
+  const additive=['category_history','panel_role_creation','panel_access_history','registration_batches','registration_history','trier_discount_sync_state','trier_price_runs','trier_price_observations'];
   if (Object.keys(value.tables).filter(k=>!additive.includes(k)).sort().join() !== Object.keys(TABLES).filter(k=>!additive.includes(k)).sort().join()) throw Error('Unexpected or missing backup tables');
   for (const rows of Object.values(value.tables)) if (!Array.isArray(rows) || rows.length > MAX_ROWS || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) throw Error('Invalid backup rows');
   if (value.storage.length > MAX_ROWS) throw Error('Too many storage objects');
@@ -169,15 +170,19 @@ async function main() {
   } else if (process.argv[2] === 'verify') {
     if (!process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE || !process.argv[3]) throw Error('Verification requires private-key file and encrypted input directory');
     await (await import('./segmented-backup.mjs')).recoverSegmentedBackup({ input: process.argv[3], privateKey: await readFile(process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE, 'utf8'), verifyOnly: true, progress: message => console.log(message) });
+  } else if (process.argv[2] === 'verify-ciphertext') {
+    if (!process.argv[3]) throw Error('Verification requires encrypted input directory');
+    const result = await (await import('./segmented-backup.mjs')).verifyCiphertext(process.argv[3]);
+    console.log(`Ciphertext verified: segments=${result.segments}, encryptedBytes=${result.encryptedBytes}. Full recovery requires the private key outside GitHub.`);
   } else if (process.argv[2] === 'backup') {
     const publicKey = process.env.SECURITY_BACKUP_PUBLIC_KEY || await readFile(new URL('../security/backup-public.pem', import.meta.url), 'utf8');
     await (await import('./segmented-backup.mjs')).createSegmentedBackup({ url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY, publicKey, output: process.argv[3] || 'application-backup.enc', progress: message => console.log(message) });
     console.log('Encrypted application backup completed.');
-  } else throw Error('Usage: backup.mjs backup [encrypted-output-directory] | verify encrypted-input-directory | restore encrypted-input explicit-output');
+  } else throw Error('Usage: backup.mjs backup [encrypted-output-directory] | verify-ciphertext encrypted-input-directory | verify encrypted-input-directory | restore encrypted-input explicit-output');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(error => {
   const message = error?.message || '';
-  const safe = /^(?:Backup (?:HTTP \d+|unavailable|page exceeds 16 MiB): [a-z_]+|(?:Missing exact row count|Invalid backup (?:response|page|rows|cursor)|Row count changed during backup|Credential material detected|Duplicate storage folder): [a-z_]+|(?:Exporting|Table|Bucket|Verified table) [a-z_]+:?[ a-z=0-9,]*|(?:Invalid|Incomplete|Recovered|Backup manifest|Backup segment|Table count|Total row count|Storage changed|Recovery output|Backup output)[A-Za-z 0-9-]*)$/.test(message);
+  const safe = /^(?:Backup (?:HTTP \d+|unavailable|page exceeds 16 MiB): [a-z_]+|(?:Missing exact row count|Invalid backup (?:response|page|rows|cursor)|Row count changed during backup|Credential material detected|Duplicate storage folder): [a-z_]+|(?:Exporting|Table|Bucket|Verified table) [a-z_]+:?[ a-z=0-9,]*|(?:Invalid|Incomplete|Recovered|Encrypted|Backup manifest|Backup segment|Backup header|Table count|Total row count|Storage changed|Recovery output|Backup output)[A-Za-z 0-9-]*)$/.test(message);
   console.error(safe ? message : 'Backup/recovery failed; no complete backup can be claimed. Check configuration and integrity.');
   process.exitCode = 1;
 });

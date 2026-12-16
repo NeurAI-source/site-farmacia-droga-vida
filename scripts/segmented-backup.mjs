@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from 'node:fs';
-import { appendFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -9,6 +9,7 @@ import { TABLES, BUCKETS } from './backup.mjs';
 const PAGE = 1000;
 const MAX_PAGE_BYTES = 16 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
+const digest = value => createHash('sha256').update(value).digest('hex');
 const safePath = path => typeof path === 'string' && path.length > 0 && path.length <= 1024 && !path.includes('\\') && !/[\x00-\x1f]/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..');
 const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const validCount = value => Number.isSafeInteger(value) && value >= 0;
@@ -86,8 +87,11 @@ async function writeSegment(directory, index, source, key, details) {
 }
 
 function validateManifest(value) {
-  if (value?.version !== 3 || value.kind !== 'segmented-application-backup' || !Number.isFinite(Date.parse(value.createdAt)) || !Array.isArray(value.tables) || !Array.isArray(value.storage) || !validCount(value.totalRows) || !validCount(value.totalObjects) || !validHash(value.mac) || typeof value.wrappedKey !== 'string') throw Error('Invalid backup manifest');
-  if (value.tables.map(table => table.name).join() !== Object.keys(TABLES).join() || value.storage.length !== value.totalObjects) throw Error('Incomplete backup manifest');
+  if (![3, 4].includes(value?.version) || value.kind !== 'segmented-application-backup' || !Number.isFinite(Date.parse(value.createdAt)) || !Array.isArray(value.tables) || !Array.isArray(value.storage) || !validCount(value.totalRows) || !validCount(value.totalObjects) || (value.version === 3 && (!validHash(value.mac) || typeof value.wrappedKey !== 'string'))) throw Error('Invalid backup manifest');
+  // The three later tables are optional only when reading an older v3 archive.
+  const optional = new Set(['trier_discount_sync_state', 'trier_price_runs', 'trier_price_observations']);
+  const expected = Object.keys(TABLES), names = value.tables.map(table => table.name);
+  if (names.some(name => !expected.includes(name)) || names.join() !== expected.filter(name => names.includes(name)).join() || (value.version === 4 && names.join() !== expected.join()) || names.filter(name => !optional.has(name)).join() !== expected.filter(name => !optional.has(name)).join() || value.storage.length !== value.totalObjects) throw Error('Incomplete backup manifest');
   const files = new Set();
   const objects = new Set();
   let totalRows = 0;
@@ -112,17 +116,77 @@ function validateManifest(value) {
 }
 
 async function readManifest(directory, privateKey) {
+  let header;
+  try { header = await loadHeader(directory); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (header) {
+    const key = privateDecrypt({ key: privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, decode(header.wrappedKey));
+    if (key.length !== 32) { key.fill(0); throw Error('Invalid archive key'); }
+    try {
+      const file = join(directory, 'manifest.enc');
+      const info = await lstat(file);
+      if (!info.isFile() || info.size !== header.manifest.bytes) throw Error('Encrypted manifest size mismatch');
+      const encrypted = await readFile(file);
+      if (digest(encrypted) !== header.manifest.sha256) throw Error('Encrypted manifest integrity mismatch');
+      const decipher = createDecipheriv('aes-256-gcm', key, decode(header.manifest.iv));
+      decipher.setAAD(Buffer.from('droga-vida-backup-v4:manifest.enc'));
+      decipher.setAuthTag(decode(header.manifest.tag));
+      const plain = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+      let manifest;
+      try { manifest = validateManifest(JSON.parse(plain.toString('utf8'))); }
+      finally { plain.fill(0); }
+      if (manifest.version !== 4 || JSON.stringify(cipherIndex(manifest)) !== JSON.stringify(header.segments)) throw Error('Encrypted manifest index mismatch');
+      return { manifest, key };
+    } catch (error) { key.fill(0); throw error; }
+  }
+  // v3 archives from badd04c retain their signed plaintext manifest.
   const file = join(directory, 'manifest.json');
-  if ((await lstat(file)).size > MAX_MANIFEST_BYTES) throw Error('Backup manifest exceeds limit');
+  const info = await lstat(file);
+  if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) throw Error('Backup manifest exceeds limit');
   const bytes = await readFile(file);
   const manifest = validateManifest(JSON.parse(bytes.toString('utf8')));
+  if (manifest.version !== 3) throw Error('Invalid backup manifest');
   const key = privateDecrypt({ key: privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, decode(manifest.wrappedKey));
-  if (key.length !== 32) throw Error('Invalid archive key');
+  if (key.length !== 32) { key.fill(0); throw Error('Invalid archive key'); }
   const { mac, ...unsigned } = manifest;
   const expected = createHmac('sha256', key).update(JSON.stringify(unsigned)).digest();
   const actual = Buffer.from(mac, 'hex');
   if (!timingSafeEqual(expected, actual)) { key.fill(0); throw Error('Backup manifest authentication failed'); }
   return { manifest, key };
+}
+
+function cipherIndex(manifest) {
+  return [...manifest.tables.flatMap(table => table.segments), ...manifest.storage].map(segment => ({ file: segment.file, bytes: segment.encrypted.bytes, sha256: segment.encrypted.sha256 }));
+}
+
+async function loadHeader(directory) {
+  const file = join(directory, 'header.json');
+  const info = await lstat(file);
+  if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) throw Error('Invalid encrypted backup header');
+  const header = JSON.parse(await readFile(file, 'utf8'));
+  if (header?.version !== 4 || header.algorithm !== 'RSA-OAEP-SHA256/AES-256-GCM' || typeof header.wrappedKey !== 'string' || header.manifest?.file !== 'manifest.enc' || !validCount(header.manifest.bytes) || header.manifest.bytes > MAX_MANIFEST_BYTES || !validHash(header.manifest.sha256) || decode(header.manifest.iv).length !== 12 || decode(header.manifest.tag).length !== 16 || !Array.isArray(header.segments)) throw Error('Invalid encrypted backup header');
+  const seen = new Set();
+  for (const segment of header.segments) {
+    if (!/^segment-\d{8}\.bin$/.test(segment.file) || seen.has(segment.file) || !validCount(segment.bytes) || !validHash(segment.sha256)) throw Error('Invalid encrypted backup index');
+    seen.add(segment.file);
+  }
+  return header;
+}
+
+export async function verifyCiphertext(directory) {
+  const source = resolve(directory), header = await loadHeader(source);
+  const expected = new Set(['header.json', 'manifest.enc', ...header.segments.map(segment => segment.file)]);
+  const actual = await readdir(source);
+  if (actual.length !== expected.size || actual.some(file => !expected.has(file))) throw Error('Incomplete encrypted backup files');
+  for (const segment of [header.manifest, ...header.segments]) {
+    const file = join(source, segment.file);
+    const info = await lstat(file);
+    if (!info.isFile() || info.size !== segment.bytes) throw Error('Encrypted backup file size mismatch');
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    if (hash.digest('hex') !== segment.sha256) throw Error('Encrypted backup file integrity mismatch');
+  }
+  return { segments: header.segments.length, encryptedBytes: header.manifest.bytes + header.segments.reduce((sum, part) => sum + part.bytes, 0) };
 }
 
 async function readSegment(directory, segment, key, sink) {
@@ -144,7 +208,7 @@ export async function createSegmentedBackup({ url, serviceKey, publicKey, output
   const target = resolve(output), temp = `${target}.partial-${randomBytes(6).toString('hex')}`;
   try { await stat(target); throw Error('Backup output already exists'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   await mkdir(temp, { recursive: false, mode: 0o700 });
-  const manifest = { version: 3, kind: 'segmented-application-backup', createdAt: new Date().toISOString(), wrappedKey: publicEncrypt({ key: recipient, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, key).toString('base64'), tables: [], storage: [], totalRows: 0, totalObjects: 0 };
+  const manifest = { version: 4, kind: 'segmented-application-backup', createdAt: new Date().toISOString(), tables: [], storage: [], totalRows: 0, totalObjects: 0 };
   let segmentIndex = 0;
   try {
     for (const [name, order] of Object.entries(TABLES)) {
@@ -225,11 +289,21 @@ export async function createSegmentedBackup({ url, serviceKey, publicKey, output
       }
       progress(`Bucket ${bucket}: objects=${manifest.storage.filter(object => object.bucket === bucket).length}`);
     }
-    validateManifest({ ...manifest, mac: '0'.repeat(64) });
-    const mac = createHmac('sha256', key).update(JSON.stringify(manifest)).digest('hex');
-    const bytes = Buffer.from(JSON.stringify({ ...manifest, mac }));
-    if (bytes.length > MAX_MANIFEST_BYTES) throw Error('Backup manifest exceeds limit');
-    await writeFile(join(temp, 'manifest.json'), bytes, { flag: 'wx', mode: 0o600 });
+    validateManifest(manifest);
+    const plain = Buffer.from(JSON.stringify(manifest));
+    if (plain.length > MAX_MANIFEST_BYTES) throw Error('Backup manifest exceeds limit');
+    const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
+    cipher.setAAD(Buffer.from('droga-vida-backup-v4:manifest.enc'));
+    let encrypted;
+    try { encrypted = Buffer.concat([cipher.update(plain), cipher.final()]); }
+    finally { plain.fill(0); }
+    const header = { version: 4, algorithm: 'RSA-OAEP-SHA256/AES-256-GCM',
+      wrappedKey: publicEncrypt({ key: recipient, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, key).toString('base64'),
+      manifest: { file: 'manifest.enc', iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), bytes: encrypted.length, sha256: digest(encrypted) },
+      segments: cipherIndex(manifest) };
+    if (Buffer.byteLength(JSON.stringify(header)) > MAX_MANIFEST_BYTES) throw Error('Backup header exceeds limit');
+    await writeFile(join(temp, 'manifest.enc'), encrypted, { flag: 'wx', mode: 0o600 });
+    await writeFile(join(temp, 'header.json'), JSON.stringify(header), { flag: 'wx', mode: 0o600 });
     await rename(temp, target);
     progress(`Encrypted backup complete: rows=${manifest.totalRows}, objects=${manifest.totalObjects}, segments=${segmentIndex}`);
     return { rows: manifest.totalRows, objects: manifest.totalObjects, segments: segmentIndex };

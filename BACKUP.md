@@ -1,42 +1,48 @@
 # Backup criptografado da aplicação
 
-O backup exporta as tabelas listadas em `scripts/backup.mjs` e todos os objetos dos buckets `product-images` e `campaign-images`. Ele não inclui Auth, senhas, funções SQL, políticas, outros buckets ou um dump físico do banco. Código e migrations são recuperados pelo repositório.
+O backup exporta as tabelas listadas em `scripts/backup.mjs` e todos os objetos dos buckets `product-images` e `campaign-images`. Não é um dump físico: Auth, senhas, funções SQL, políticas, grants, sequências e outros buckets exigem um plano próprio. Código e migrations são recuperados pelo repositório.
 
-## Formato atual (v3)
+## Abrangência das tabelas
 
-`node scripts/backup.mjs backup application-backup.enc` cria um **diretório** com `manifest.json` e segmentos `segment-*.bin`. Cada página de até 1.000 registros vira um segmento criptografado com AES-256-GCM. Imagens são transmitidas diretamente para segmentos criptografados, sem arquivo temporário em texto aberto. A chave aleatória do arquivo é encapsulada com RSA-OAEP/SHA-256. O manifesto registra contagens por tabela, tamanho e SHA-256 dos dados originais e criptografados por segmento, além do total de linhas e objetos; um HMAC autentica todo o manifesto. O diretório final só aparece quando todos os segmentos e o manifesto foram concluídos.
+As seis tabelas identificadas na revisão foram classificadas assim:
 
-`trier_inventory_audit` usa paginação por `id` com limite superior capturado no início. As demais tabelas usam paginação ordenada e contagem exata. Se a contagem mudar durante a coleta, ou se uma leitura falhar, o backup falha sem declarar um artefato completo. As consultas REST são separadas e não formam uma transação consistente entre tabelas. Para uma cópia de recuperação rigorosa, faça o backup em uma janela sem alterações e repita a verificação.
+| Tabela | Classe | Decisão |
+| --- | --- | --- |
+| `trier_price_runs` | Histórico de consultas e resultados Trier | Incluída |
+| `trier_price_observations` | Histórico das ofertas observadas, ligado aos runs | Incluída |
+| `trier_discount_sync_state` | Estado operacional e resumo da sincronização | Incluída; qualquer recuperação exige revisão de leases/cursor antes de reativar a sincronização |
+| `trier_provider_lock` | Trava operacional de curta duração | Excluída; é recriada pela migration e restaurar uma lease antiga pode bloquear o provedor |
+| `trier_registration_cache` | Cache temporário de pesquisas e prévias com expiração | Excluída; não é fonte de histórico e é recriada por novas consultas |
+| `security_request_quotas` | Contadores temporários de segurança, descartados após dois dias | Excluída; são recriados pelas requisições e a tabela não concede leitura à service role |
 
-O backup de imagens v3 faz uma leitura completa por execução. O cache incremental v2 permanece disponível no código para recuperar e testar arquivos antigos, mas não é usado pelo novo fluxo. A execução agendada do workflow e a publicação de alterações só mudam após merge autorizado na `main`.
+As três exclusões são deliberadas. A restauração de estados operacionais incluídos nunca deve ser automática em produção. Outras tabelas e buckets novos exigem revisão explícita antes de afirmar que a cópia cobre os dados necessários.
 
-## Chaves
+## Formato atual (v4)
 
-Use uma chave pública RSA de pelo menos 2048 bits em `security/backup-public.pem` ou `SECURITY_BACKUP_PUBLIC_KEY`. A coleta precisa de `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` configurados fora do repositório. A chave privada de recuperação deve permanecer fora do repositório, do GitHub e dos logs. Preserve as chaves privadas antigas enquanto houver backups associados.
+`node scripts/backup.mjs backup application-backup.enc` cria um **diretório** com `header.json`, `manifest.enc` e `segment-*.bin`. As páginas de até 1.000 registros e os objetos de armazenamento são criptografados com AES-256-GCM. O manifesto **também é criptografado** e contém contagens por tabela, caminhos de objetos, tamanhos e SHA-256 dos dados originais e cifrados. `header.json` contém apenas a chave AES encapsulada com RSA-OAEP/SHA-256, nonces, tags e índices/hashes de arquivos cifrados; não contém registros, caminhos de objetos nem contagens por tabela. O diretório final só aparece após todos os arquivos serem concluídos.
 
-## Gerar, verificar e recuperar
+`trier_inventory_audit` usa paginação por `id` com limite superior capturado no início. As demais tabelas usam paginação ordenada e contagem exata. Se a contagem mudar durante a coleta ou uma leitura falhar, a execução falha sem declarar um backup completo. Requisições REST separadas não formam uma transação consistente entre tabelas. Execute uma cópia em janela sem alterações para recuperação rigorosa. O backup de imagens v4 baixa cada objeto novamente; o cache incremental v2 permanece no código somente para compatibilidade com arquivos antigos.
 
-Em uma máquina autorizada, configure as variáveis de ambiente e execute. O script faz apenas leituras (`GET` e `POST` de listagem de objetos), embora a credencial `SUPABASE_SERVICE_ROLE_KEY` tenha privilégios mais amplos; proteja-a como segredo:
+## Validação manual isolada no GitHub
 
-```powershell
-node scripts/backup.mjs backup C:\caminho-seguro\application-backup.enc
+Após autorização específica para enviar a branch, use o workflow **Backup criptografado dos dados da aplicação** com `workflow_dispatch` e selecione `fix/encrypted-backup-scalability`. O job aceita essa branch apenas em execução manual, faz checkout do commit selecionado, reutiliza `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `SECURITY_BACKUP_PUBLIC_KEY` já configurados no GitHub e executa:
+
+```text
+node scripts/backup.mjs backup application-backup.enc
+node scripts/backup.mjs verify-ciphertext application-backup.enc
 ```
 
-O caminho de saída deve ser novo. Confirme no log `Encrypted backup complete` e a contagem esperada de `trier_inventory_audit`. Guarde **o diretório inteiro**, incluindo todos os segmentos e `manifest.json`. Uma cópia incompleta ou sem o manifesto não é recuperável.
+`verify-ciphertext` confere que todos os arquivos listados estão presentes, com os tamanhos e SHA-256 de seu conteúdo cifrado. A verificação é preliminar: a autenticação do manifesto, os hashes dos dados originais e a recuperação completa exigem a chave privada **fora do GitHub**. O workflow envia somente o diretório cifrado como artefato; nenhuma chave privada ou recuperação em texto aberto é enviada. O job agendado continua restrito à `main`. Executar o workflow manual nessa branch não altera o banco e não aciona publicação ou sincronização Trier.
 
-Em ambiente isolado, configure `SECURITY_BACKUP_PRIVATE_KEY_FILE` para o arquivo da chave privada e execute:
+## Recuperação e verificação local
+
+Em ambiente local isolado, baixe o artefato completo e extraia-o em um diretório novo. Configure `SECURITY_BACKUP_PRIVATE_KEY_FILE` com o caminho absoluto da chave privada guardada fora do repositório. Execute:
 
 ```powershell
 node scripts/backup.mjs verify C:\caminho-seguro\application-backup.enc
 node scripts/backup.mjs restore C:\caminho-seguro\application-backup.enc C:\caminho-seguro\recovery-verified
 ```
 
-`verify` autentica o manifesto e descriptografa cada parte para conferir SHA-256, tamanho e quantidade de registros sem gravar dados em texto aberto. `restore` faz a mesma validação e cria um diretório novo com `tables/<tabela>.ndjson`, `storage/<número>.bin` e um manifesto com o mapeamento dos arquivos para os caminhos originais. Ele não conecta ao banco e não importa dados. Os arquivos recuperados contêm dados privados; proteja e descarte a cópia de teste conforme a política de retenção.
+`verify` autentica o manifesto, descriptografa cada segmento e confere SHA-256, tamanho e quantidade de registros sem gravar texto aberto. `restore` repete as verificações e cria `tables/<tabela>.ndjson`, `storage/<número>.bin` e um manifesto local para mapear os objetos. Não se conecta ao Supabase. A saída recuperada contém dados privados: proteja-a e remova-a após a prova conforme a política de retenção. Compare as contagens do manifesto com consultas autorizadas de leitura feitas na janela do backup; as contagens de tabelas ativas podem mudar depois.
 
-Para backups anteriores v1/v2, mantenha o comando legado:
-
-```powershell
-node scripts/backup.mjs restore C:\caminho-seguro\backup-antigo.enc C:\caminho-seguro\recovery-legacy.json
-```
-
-O arquivo JSON legado ainda é gerado e verificado pelo código anterior. Os testes automatizados cobrem a recuperação antiga e nova com chaves temporárias e dados sintéticos. Eles não substituem uma prova de recuperação do artefato real com a chave privada correspondente.
+Backups anteriores v3 de `badd04c` continuam recuperáveis pelo mesmo comando de diretório, mesmo sem as três tabelas adicionadas agora. Arquivos únicos v1/v2 continuam usando `node scripts/backup.mjs restore backup-antigo.enc recovery-legacy.json`. Preserve a chave privada correspondente a cada geração de backup.
