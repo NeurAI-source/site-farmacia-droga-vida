@@ -33,13 +33,14 @@ async function main() {
   if (mode === 'pair') {
     const privateKeyPath = process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE;
     if (!privateKeyPath) throw Error('Private key file path is missing');
+    const publicKey = process.argv[3] ? await readFile(process.argv[3], 'utf8') : committedKey;
     const privateKey = await readFile(privateKeyPath, 'utf8');
-    if (!keysMatch(committedKey, privateKey)) throw Error('Private key does not match the committed backup public key');
-    console.log(`Backup key pair matches. Public key SHA-256: ${committedFingerprint}`);
+    if (!keysMatch(publicKey, privateKey)) throw Error('Private key does not match the selected backup public key');
+    console.log(`Backup key pair matches. Public key SHA-256: ${publicKeyFingerprint(publicKey)}`);
     return;
   }
 
-  throw Error('Usage: backup-key-check.mjs workflow | pair');
+  throw Error('Usage: backup-key-check.mjs workflow | pair [public-key-file]');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
