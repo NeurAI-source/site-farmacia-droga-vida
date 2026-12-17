@@ -22,7 +22,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: node --test tests/backup.test.mjs tests/incremental-backup.test.mjs tests/segmented-backup.test.mjs
+      - run: node --test tests/backup.test.mjs tests/backup-key-check.test.mjs tests/incremental-backup.test.mjs tests/segmented-backup.test.mjs
       - name: Examinar arquivos para evitar segredos no repositório
         run: |
           if git ls-files | grep -E '(^|/)(\.env$|\.env\.(local|production|development)$|.*private.*\.pem$|\.venv/)'; then exit 1; fi
@@ -31,6 +31,10 @@ jobs:
           scan_status=$?
           set -e
           if [ "$scan_status" -ne 1 ]; then exit 1; fi
+      - name: Conferir a chave pública efetiva antes da exportação
+        run: node scripts/backup-key-check.mjs workflow
+        env:
+          SECURITY_BACKUP_PUBLIC_KEY: ${{ vars.SECURITY_BACKUP_PUBLIC_KEY }}
       - name: Exportar e criptografar sem arquivos temporários em texto aberto
         run: node scripts/backup.mjs backup application-backup.enc
         env:

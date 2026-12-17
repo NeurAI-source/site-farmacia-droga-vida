@@ -25,6 +25,7 @@ test-results/
 playwright-report/
 .media-cache/
 .backup-cache/
+.npm-cache/
 
 /node_modules
 
