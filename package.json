@@ -25,6 +25,6 @@
     "@playwright/test": "1.63.0",
     "esbuild": "0.28.2",
     "sharp": "0.35.5",
-    "wrangler": "4.173.1"
+    "wrangler": "4.176.0"
   }
 }
