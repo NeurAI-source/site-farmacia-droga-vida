@@ -85,3 +85,9 @@ Persistência usa no máximo quatro RPCs simultâneas. Cada uma preserva valida�
 ## Preços independentes do estoque — 23/10/2026
 
 A consulta paginada de melhores descontos envia `removerRestricaoEstoque=true` em todas as páginas, conforme o OpenAPI SGF. Assim, produtos atuais e futuros com saldo zero ou negativo recebem sua promoção vigente pelo código exato. Não altera estoque, não reaproveita promoções antigas do catálogo e não libera pré-pedido sem saldo. Regras de descontos condicionais, preço ecommerce próprio e validação de centavos permanecem iguais.
+
+## Auditoria de alterações materiais — 24/12/2026
+
+A migration `20261224041443_trier_audit_material_changes.sql` preserva o comportamento das RPCs de estoque e descontos, inclusive o retorno de sucesso e a atualização dos horários de sincronização. A auditoria registra o snapshot anterior e o novo quando houver alteração em qualquer campo além de `last_trier_sync_at` e `last_trier_price_sync_at`. Uma atualização apenas de frescor não cria outro snapshot. Os registros históricos e permissões permanecem intactos.
+
+A recuperação de espaço do histórico existente é uma operação separada: verificar backup criptografado e restauração em ambiente isolado, preservar alterações reais e planejar a manutenção de disco antes de qualquer expurgo. Não executar limpeza automática nem `VACUUM FULL` sem verificar capacidade e janela de manutenção.
