@@ -61,3 +61,32 @@ test('Christmas greeting and snow decorate the Instagram panel and footer withou
   await expect(instagramLink).toHaveAttribute('href', 'https://www.instagram.com/drogavidapopular/');
   await expect(page.locator('footer a.button.yellow')).toHaveAttribute('href', 'https://wa.me/5517996630482');
 });
+
+
+test('category navigation divider stays above the links at every viewport', async ({ page }) => {
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: 'Categorias' });
+  await expect(nav).toBeVisible();
+  const geometry = await nav.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const header = document.querySelector('.header-main').getBoundingClientRect();
+    const styles = getComputedStyle(el);
+    const pseudo = getComputedStyle(el, '::before');
+    const items = [...el.querySelectorAll('button, a')].map(item => {
+      const box = item.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom };
+    });
+    return { top: rect.top, bottom: rect.bottom, mainBottom: header.bottom,
+      border: styles.borderTopWidth, pseudoContent: pseudo.content, items,
+      mobile: matchMedia('(max-width: 600px)').matches };
+  });
+  expect(geometry.pseudoContent).toBe('none');
+  expect(geometry.border).toBe(geometry.mobile ? '0px' : '1px');
+  expect(geometry.top).toBeGreaterThanOrEqual(geometry.mainBottom - 1);
+  for (const item of geometry.items) {
+    expect(item.top).toBeGreaterThanOrEqual(geometry.top);
+    expect(item.bottom).toBeLessThanOrEqual(geometry.bottom + 1);
+  }
+  await expect(nav.getByRole('button', { name: 'Todas as categorias' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Ofertas' })).toHaveAttribute('href', '#ofertas');
+});
