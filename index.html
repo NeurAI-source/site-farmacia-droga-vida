@@ -26,7 +26,7 @@
   <script type="module" src="app.js?v=20261021-privacy-cart"></script>
   <link rel="stylesheet" href="campaigns.css?v=20261001">
   <script type="module" src="campaigns.js?v=20261001"></script>
-<script type="module" src="analytics.js?v=20261014-seguranca"></script><link rel="stylesheet" href="premium.css?v=20261014-seguranca"><link rel="stylesheet" href="search-suggestions.css?v=1"></head>
+<script type="module" src="analytics.js?v=20261014-seguranca"></script><link rel="stylesheet" href="premium.css?v=20261014-seguranca"><link rel="stylesheet" href="search-suggestions.css?v=1"><link rel="stylesheet" href="category-menu.css?v=1"><script defer src="category-menu.js?v=1"></script></head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><filter id="footer-logo-blend" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 1 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0"/></filter></defs></svg>
 <a class="skip" href="#conteudo">Pular para o conteúdo</a>
@@ -38,7 +38,17 @@
     <a class="header-contact" href="#contato"><img class="header-pharmacy-symbol" src="assets/pharmacy-symbol.png" alt="" width="36" height="36"><span><strong>Olá, como vai?</strong><small>Vamos cuidar de você</small></span></a>
     <button class="cart-trigger" aria-label="Abrir carrinho"><span class="cart-symbol"><i data-icon="cart"></i><b id="cart-count">0</b></span><span><strong>Meu carrinho</strong><small id="cart-total">R$ 0,00</small></span></button>
   </div>
-  <nav class="wrap nav" aria-label="Categorias"><button class="all-categories" data-category="Todos"><i data-icon="menu"></i> Todas as categorias <span>⌄</span></button><button data-category="Medicamentos">Medicamentos</button><button data-category="Suplementos">Vitaminas e suplementos</button><button data-category="Área Infantil">Mamãe e bebê</button><button data-category="Perfumaria e Cuidados Pessoais">Beleza e cuidados</button><button data-category="Saúde e Bem-estar">Saúde e bem-estar</button><a class="nav-offer" href="#ofertas"><i data-icon="tag"></i> Ofertas</a></nav>
+  <nav class="wrap nav" aria-label="Categorias"><button class="all-categories" type="button" aria-expanded="false" aria-controls="category-dropdown"><i data-icon="menu"></i> Todas as categorias <span>⌄</span></button><button data-category="Medicamentos">Medicamentos</button><button data-category="Suplementos">Vitaminas e suplementos</button><button data-category="Área Infantil">Mamãe e bebê</button><button data-category="Perfumaria e Cuidados Pessoais">Beleza e cuidados</button><button data-category="Saúde e Bem-estar">Saúde e bem-estar</button><a class="nav-offer" href="#ofertas"><i data-icon="tag"></i> Ofertas</a></nav>
+<div id="category-dropdown" role="group" aria-label="Todas as categorias" hidden>
+<p class="category-menu-title">Encontre por categoria</p>
+<button type="button" data-category="Medicamentos"><img src="assets/categories/medicamentos.webp" alt="">Medicamentos<span class="category-menu-arrow" aria-hidden="true">›</span></button>
+<button type="button" data-category="Suplementos"><img src="assets/categories/vitaminas.webp" alt="">Vitaminas e suplementos<span class="category-menu-arrow" aria-hidden="true">›</span></button>
+<button type="button" data-category="Área Infantil"><img src="assets/categories/bebe.webp" alt="">Mamãe e bebê<span class="category-menu-arrow" aria-hidden="true">›</span></button>
+<button type="button" data-category="Perfumaria e Cuidados Pessoais"><img src="assets/categories/beleza.webp" alt="">Beleza e cuidados<span class="category-menu-arrow" aria-hidden="true">›</span></button>
+<button type="button" data-category="Perfumaria e Cuidados Pessoais" data-subcategory="Higiene pessoal"><img src="assets/categories/higiene.webp" alt="">Higiene pessoal<span class="category-menu-arrow" aria-hidden="true">›</span></button>
+<button type="button" data-category="Saúde e Bem-estar"><img src="assets/categories/bem-estar.webp" alt="">Saúde e bem-estar<span class="category-menu-arrow" aria-hidden="true">›</span></button>
+<button class="category-menu-all" type="button" data-category="Todos">Ver todos os produtos<span aria-hidden="true">›</span></button>
+</div>
 </header>
 <main id="conteudo">
   <section class="hero" id="inicio" aria-labelledby="hero-title">
