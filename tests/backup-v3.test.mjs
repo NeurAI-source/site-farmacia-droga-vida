@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile, symlink, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -103,4 +103,15 @@ test('mutable table count mismatch and storage traversal fail closed',async t=>{
   await assert.rejects(backup.createBackupV3(options(dir,state,'changed')),/TABLE_CHANGED_DURING_EXPORT/);
   state.fetcher=async (url,opts)=>url.pathname.endsWith('/campaign-images')?Response.json([{id:'bad',name:'../secret',metadata:{}}]):fetch(url,opts);
   await assert.rejects(backup.createBackupV3(options(dir,state,'traversal')),/INVALID_STORAGE_ENTRY|INVALID_STORAGE_PATH/);
+});
+
+test('archive part symlinks are rejected instead of reopening another path', {skip:process.platform==='win32'}, async t=>{
+  const dir=await setup(t),state=fixture(3),archiveDir=join(dir,'archive');
+  await backup.createBackupV3(options(dir,state,'archive'));
+  const part=(await readdir(archiveDir)).find(x=>x!=='manifest.enc');
+  const outside=join(dir,'outside.enc');
+  await rename(join(archiveDir,part),outside);
+  await symlink(outside,join(archiveDir,part));
+  await assert.rejects(backup.restoreBackupV3({archiveDir,outputDir:join(dir,'out'),privateKey:keys.privateKey}));
+  assert.ok(!(await readdir(dir)).includes('out'));
 });

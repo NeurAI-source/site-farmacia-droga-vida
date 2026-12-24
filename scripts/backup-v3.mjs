@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile, rm, rename, appendFile, lstat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rm, rename, appendFile, lstat, open } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { constants as fsConstants } from 'node:fs';
 import { createHash, createHmac, createPublicKey, timingSafeEqual, randomUUID } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
@@ -21,8 +22,21 @@ const pack=(bytes,key,id)=>{
 const unpack=(text,key,id)=>gunzipSync(decryptBytes(text,key,context(id)),{maxOutputLength:MAX_BYTES});
 const json=value=>Buffer.from(JSON.stringify(value));
 async function readBoundedText(file,limit=MAX_BYTES*2){
-  const info=await lstat(file);if(!info.isFile()||info.size>limit)throw Error('PART_SIZE_LIMIT');
-  return readFile(file,'utf8');
+  // Open first and inspect/read the same descriptor, never check one path
+  // and reopen it. Reject symlinks where O_NOFOLLOW is supported.
+  const handle=await open(file,fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW??0));
+  try{
+    const info=await handle.stat();
+    if(!info.isFile()||info.size>limit)throw Error('PART_SIZE_LIMIT');
+    const bytes=Buffer.alloc(info.size);
+    let offset=0;
+    while(offset<bytes.length){
+      const {bytesRead}=await handle.read(bytes,offset,bytes.length-offset,offset);
+      if(!bytesRead)throw Error('FILE_CHANGED_DURING_READ');offset+=bytesRead;
+    }
+    if((await handle.read(Buffer.alloc(1),0,1,offset)).bytesRead)throw Error('FILE_CHANGED_DURING_READ');
+    return bytes.toString('utf8');
+  }finally{await handle.close();}
 }
 
 async function boundedBody(response) {
@@ -44,7 +58,7 @@ function client(url,serviceKey,fetcher) {
         if(options.method==='HEAD')return response.headers;
         return await boundedBody(response);
       }catch(error){
-        if(/^HTTP_|PART_SIZE_LIMIT|EMPTY_RESPONSE/.test(error.message)||attempt===2)throw error;
+        if(error.message.startsWith('HTTP_')||['PART_SIZE_LIMIT','EMPTY_RESPONSE'].includes(error.message)||attempt===2)throw error;
         await new Promise(r=>setTimeout(r,500*(attempt+1)));
       }
     }
