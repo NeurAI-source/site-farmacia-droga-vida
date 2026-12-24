@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 test('homepage has a square brand favicon and no promotional top strip', async ({ page }) => {
   await page.goto('/');
@@ -89,4 +90,62 @@ test('category navigation divider stays above the links at every viewport', asyn
   }
   await expect(nav.getByRole('button', { name: 'Todas as categorias' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Ofertas' })).toHaveAttribute('href', '#ofertas');
+});
+
+
+test('category disclosure opens by hover or touch and filters the live catalog categories', async ({ page }, testInfo) => {
+  const base = JSON.parse(readFileSync(new URL('../../catalog.json', import.meta.url)));
+  const prototype = base.products.find(p => !p.variants.length);
+  const dynamic = 'Categoria de teste';
+  const products = [
+    { ...prototype, id: 987601, name: 'Produto da categoria nova', category: dynamic, subcategory: '', variants: [], featured: true, active: true },
+    { ...prototype, id: 987602, name: 'Produto de outra categoria', category: base.categories[0].name, subcategory: '', variants: [], featured: true, active: true },
+  ];
+  await page.route('**/catalog.json*', route => route.fulfill({ json: { ...base, categories: [...base.categories, { name: dynamic, active: true, subcategories: [] }], products } }));
+  await page.route('**/public-config.js', route => route.fulfill({ contentType: 'text/javascript', body: 'export const config={url:"",key:""};' }));
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Todas as categorias', exact: true });
+  const menu = page.locator('#category-menu');
+  await expect(page.locator('#products .product-card')).toHaveCount(2);
+  await expect(page.locator('.header-contact')).toHaveCount(0);
+  const logo = page.locator('header .brand img');
+  await expect(logo).toHaveAttribute('src', 'assets/christmas-greeting.webp');
+  expect(await logo.evaluate(async image => { await image.decode(); return [image.naturalWidth, image.naturalHeight]; })).toEqual([1491, 1055]);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu).toBeHidden();
+  const desktop = testInfo.project.name === 'desktop';
+  if (desktop) await trigger.hover(); else await trigger.tap();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu).toBeVisible();
+  const bounds = await menu.boundingBox();
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize().width + 1);
+  const item = menu.getByRole('button', { name: dynamic, exact: true });
+  await expect(item).toBeVisible();
+  if (desktop) await item.click(); else await item.tap();
+  await expect(menu).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#products-title')).toHaveText(dynamic);
+  await expect(page.locator('#products .product-card')).toHaveCount(1);
+  await expect(page.locator('#products .product-card')).toContainText('Produto da categoria nova');
+  await expect(page.locator('#filters').getByRole('button', { name: dynamic, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#products-title')).toBeFocused();
+});
+
+test('category disclosure works with keyboard navigation and Escape', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#filters button').first()).toBeVisible();
+  const toggle = page.locator('#category-toggle');
+  const panel = page.locator('#category-menu');
+  await toggle.focus();
+  await toggle.press('ArrowDown');
+  await expect(panel).toBeVisible();
+  const first = panel.getByRole('button', { name: 'Todos os produtos', exact: true });
+  await expect(first).toBeFocused();
+  await first.press('ArrowDown');
+  await expect(panel.locator('button').nth(1)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
