@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 test('hair shade selection changes photo and sends its exact color to the shared cart',async({page})=>{
  const state=await setup(page);const p=state.catalog.products.find(p=>p.id===8002);p.variantType='shade';p.name='Tintura de teste';p.variants=p.variants.slice(0,2).map((v,i)=>({...v,size:i?'10.0':'6.7',shadeName:i?'Loiro ultraclaro':'Chocolate',shortCode:i?'990002':'990001',imageUrl:i?'':'assets/products/3.png'}));
- await page.goto('/');await page.locator('[data-add="8002"]').click();await expect(page).toHaveURL(/\/$/);await page.locator('#variant').selectOption('6.7');await expect(page.locator('#detail-content .detail-grid>img')).toHaveAttribute('src',/assets\/products\/3.png$/);await expect(page.locator('#detail-dialog')).toContainText('Chocolate');await expect(page.locator('#variant option[value="10.0"]')).toHaveAttribute('disabled','');await page.locator('#detail-add').click();await expect(page.locator('#cart-items')).toContainText('Tonalidade: 6.7 — Chocolate');expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('dv-cart')))).toContainEqual({id:8002,variant:'6.7',qty:1});
+ await page.goto('/');await page.locator('[data-add="8002"]').click();await expect(page).toHaveURL(/\/$/);await expect(page.locator('#detail-add')).toBeDisabled();await expect(page.locator('#products .product-card:has([data-add="8002"]) .dv-stock-chip')).toHaveCount(0);await expect(page.locator('#detail-dialog [data-stock-size="10.0"]')).toBeDisabled();await page.locator('#detail-dialog [data-stock-size="6.7"]').click();await expect(page.locator('#detail-dialog [data-stock-size="6.7"]')).toHaveAttribute('aria-pressed','true');await expect(page.locator('#detail-add')).toBeEnabled();await expect(page.locator('#detail-content .detail-grid>img')).toHaveAttribute('src',/assets\/products\/3.png$/);await expect(page.locator('#detail-dialog')).toContainText('Chocolate');await expect(page.locator('#variant option[value="10.0"]')).toHaveAttribute('disabled','');await page.locator('#detail-add').click();await expect(page.locator('#cart-items')).toContainText('Tonalidade: 6.7 — Chocolate');expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('dv-cart')))).toContainEqual({id:8002,variant:'6.7',qty:1});
 });
 test('the individual shade page switches photos and displays the selected reduced code',async({page})=>{
  const state=await setup(page,{expanded:true});const p=state.catalog.products.find(p=>p.id===8002);p.variantType='shade';p.variants[0]={...p.variants[0],size:'6.7',shadeName:'Chocolate',shortCode:'990001',imageUrl:'assets/products/3.png'};
@@ -150,3 +150,34 @@ test('blocked items expose physical counts separately and cannot enter a pre-ord
  await expect(page.locator('#cart-dialog')).not.toBeVisible();
  expect(state.writes).toBe(0);
 });
+
+
+test('shade drawer remains in the viewport, with scrollable colors and correct selected price',async({page})=>{
+ const state=await setup(page,{expanded:true});const p=state.catalog.products.find(p=>p.id===8002);
+ p.variantType='shade';p.name='Tintura de teste';
+ p.variants=Array.from({length:18},(_,i)=>({id:801+i,size:`${i+1}.0`,shadeName:i%2?'Loiro ultraclaro acinzentado':'Castanho natural',shortCode:String(990001+i),packageQuantity:1}));
+ state.rows.splice(1,state.rows.length-1,...p.variants.map((v,i)=>({productId:8002,variantId:v.id,priceCents:1999+i*100,stockQuantity:i%5===0?0:3,available:i%5!==0,lastUpdatedAt:new Date().toISOString()})));
+ const native=page.viewportSize();
+ for (const viewport of [native,{width:320,height:640}]) {
+  await page.setViewportSize(viewport);await page.goto('/');
+  const card=page.locator('#products .product-card:has([data-add="8002"])');
+  await expect(card.locator('.shade-card-stock')).toContainText('14 tonalidades disponíveis');
+  await expect(card.locator('.dv-stock-chip')).toHaveCount(0);
+  await card.locator('[data-add="8002"]').click();
+  const drawer=page.locator('#detail-dialog.shade-drawer');
+  await expect(drawer).toBeVisible();await expect(drawer.locator('.dv-stock-chip')).toHaveCount(18);
+  await expect(drawer.locator('.dv-stock-chip:disabled')).toHaveCount(4);
+  await expect(drawer.locator('#detail-add')).toBeDisabled();
+  await expect.poll(async()=>{const b=await drawer.boundingBox();return !!b&&b.x>=-1&&b.y>=-1&&b.x+b.width<=viewport.width+1&&b.y+b.height<=viewport.height+1;}).toBe(true);
+  expect(await drawer.locator('#detail-content').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await drawer.locator('[data-stock-size="18.0"]').click();
+  await expect(drawer.locator('#variant')).toHaveValue('18.0');
+  await expect(drawer.locator('#detail-price')).toContainText('36,99');
+  await expect(drawer.locator('#detail-shade-info')).toContainText('990018');
+  await expect(drawer.locator('#detail-add')).toBeEnabled();
+  await drawer.locator('[data-close]').click();await expect(drawer).not.toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+ }
+ expect(state.writes).toBe(0);
+});
+
