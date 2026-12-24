@@ -33,3 +33,9 @@ playwright-report/
 *.[eE][nN][vV]
 .[vV][eE][nN][vV]/
 [vV][eE][nN][vV]/
+
+# Backups and recovered application data (never commit)
+.backup-cache-v3/
+application-backup-v3/
+recovery-v3/
+*.enc

@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { createReadStream } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { join } from 'node:path';
+import * as backup from '../scripts/backup-v3.mjs';
+import { TABLES } from '../scripts/backup.mjs';
+
+const keys=generateKeyPairSync('rsa',{modulusLength:2048});
+const setup=async t=>{const dir=await mkdtemp(join(tmpdir(),'backup-v3-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));return dir;};
+function fixture(count=100001) {
+  const s={count,reads:0,downloads:0,padding:'x'.repeat(Number(process.env.BACKUP_V3_SCALE_PADDING||0)),image:'private-photo',revision:'2026-12-24T00:00:00Z'};
+  s.fetcher=async (url,options)=>{
+    const p=url.pathname, q=url.searchParams;
+    if(p==='/rest/v1/trier_inventory_audit'){
+      if(q.get('order')==='id.desc')return Response.json(s.count?[{id:s.count}]:[]);
+      const filters=q.getAll('id'), low=Number(filters.find(x=>x.startsWith('gt.'))?.slice(3)||0), high=Math.min(s.count,Number(filters.find(x=>x.startsWith('lte.'))?.slice(4)||s.count));
+      const n=Math.max(0,high-low);
+      if(options.method==='HEAD')return new Response(null,{headers:{'content-range':n?'0-0/'+n:'*/0'}});
+      s.reads++;return Response.json(Array.from({length:Math.min(n,Number(q.get('limit')))},(_,i)=>({id:low+i+1,previous_value:{p:i},new_value:{p:i+1,pad:s.padding}})));
+    }
+    if(p.startsWith('/rest/v1/')){ const count=p.endsWith('/catalog_draft')?1:0; if(options.method==='HEAD') return new Response(null,{headers:{'content-range':count?'0-0/1':'*/0'}});return Response.json(count&&Number(q.get('offset'))===0?[{id:1,catalog:{products:[]}}]:[]); }
+    if(p.startsWith('/storage/v1/object/list/'))return Response.json(p.endsWith('/campaign-images')&&JSON.parse(options.body).offset===0?[{id:'a',name:'photo.webp',updated_at:s.revision,metadata:{size:Buffer.byteLength(s.image),mimetype:'image/webp'}}]:[]);
+    if(p.startsWith('/storage/v1/object/authenticated/')){s.downloads++;return new Response(s.image);}
+    throw Error('unexpected endpoint');
+  };return s;
+}
+const options=(dir,state,name,extra={})=>({url:'https://example.supabase.co',serviceKey:'synthetic-key',publicKey:keys.publicKey,fetcher:state.fetcher,outputDir:join(dir,name),cacheDir:join(dir,'cache'),...extra});
+
+test('v3 exports and restores more than 100,000 audit rows, catalog and private media without cache',async t=>{
+  const dir=await setup(t),state=fixture(Number(process.env.BACKUP_V3_SCALE_ROWS||100001));
+  const output=join(dir,'archive');
+  const summary=await backup.createBackupV3(options(dir,state,'archive',{full:true}));
+  assert.equal(summary.tables.trier_inventory_audit,state.count);
+  assert.equal(summary.media,1);
+  await rm(join(dir,'cache'),{recursive:true,force:true});
+  assert.ok(!(await readFile(join(output,'manifest.enc'),'utf8')).includes('private-photo'));
+  const restored=join(dir,'restored');
+  await backup.restoreBackupV3({archiveDir:output,outputDir:restored,privateKey:keys.privateKey});
+  let restoredCount=0;
+  for await(const line of createInterface({input:createReadStream(join(restored,'tables','trier_inventory_audit.ndjson')),crlfDelay:Infinity})){
+    const row=JSON.parse(line);assert.equal(row.id,++restoredCount);
+  }
+  assert.equal(restoredCount,state.count);
+  assert.deepEqual(JSON.parse((await readFile(join(restored,'tables','catalog_draft.ndjson'),'utf8')).trim()),{id:1,catalog:{products:[]}});
+  assert.equal(await readFile(join(restored,'storage','campaign-images','photo.webp'),'utf8'),'private-photo');
+  assert.equal((await readdir(join(restored,'tables'))).length,Object.keys(TABLES).length+3);
+  assert.equal(JSON.parse(await readFile(join(restored,'media-manifest.json'),'utf8'))[0].contentType,'image/webp');
+});
+test('daily incremental reuses completed audit ranges and unchanged media; forced full re-reads',async t=>{
+  const dir=await setup(t),state=fixture(20001);
+  await backup.createBackupV3(options(dir,state,'first',{full:true}));
+  const initial=state.reads;assert.ok(initial>20);assert.equal(state.downloads,1);
+  state.count++;state.reads=0;
+  const second=await backup.createBackupV3(options(dir,state,'second'));
+  assert.equal(second.tables.trier_inventory_audit,20002);assert.ok(state.reads<initial/2);assert.equal(state.downloads,1);
+  state.image='changed-photo';state.revision='2026-12-25T00:00:00Z';state.reads=0;
+  await backup.createBackupV3(options(dir,state,'third',{full:true}));
+  assert.ok(state.reads>=initial);assert.equal(state.downloads,2);
+});
+test('missing or tampered encrypted part prevents restore and leaves no partial output',async t=>{
+  const dir=await setup(t),state=fixture(3),archiveDir=join(dir,'archive');
+  await backup.createBackupV3(options(dir,state,'archive'));
+  const part=(await readdir(archiveDir)).find(x=>x!=='manifest.enc');
+  await writeFile(join(archiveDir,part),'corrupted');
+  const outputDir=join(dir,'out');
+  await assert.rejects(backup.restoreBackupV3({archiveDir,outputDir,privateKey:keys.privateKey}));
+  assert.ok(!(await readdir(dir)).includes('out'));
+});
+test('failed collection does not publish a complete archive',async t=>{
+  const dir=await setup(t),state=fixture(3),original=state.fetcher;
+  state.fetcher=async (url,opts)=>url.pathname==='/rest/v1/trier_inventory_audit'&&opts.method!=='HEAD'&&url.searchParams.get('order')!=='id.desc'?new Response('',{status:403}):original(url,opts);
+  await assert.rejects(backup.createBackupV3(options(dir,state,'bad')));
+  assert.ok(!(await readdir(dir)).includes('bad'));
+});
+
+test('corrupted cache is re-fetched and foreign private key cannot restore',async t=>{
+  const dir=await setup(t),state=fixture(10001);
+  await backup.createBackupV3(options(dir,state,'first'));
+  const files=await readdir(join(dir,'cache'));assert.ok(files.length>0);
+  for(const f of files)await writeFile(join(dir,'cache',f),'tampered');
+  state.reads=0;state.downloads=0;
+  await backup.createBackupV3(options(dir,state,'second'));
+  assert.ok(state.reads>=10);assert.equal(state.downloads,1);
+  await assert.rejects(backup.restoreBackupV3({archiveDir:join(dir,'second'),outputDir:join(dir,'wrong'),privateKey:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey}));
+});
+
+test('short or changing audit range aborts before publishing manifest',async t=>{
+  const dir=await setup(t),state=fixture(3),fetch=state.fetcher;
+  state.fetcher=async (url,opts)=>{
+    if(url.pathname.endsWith('/trier_inventory_audit')&&opts.method==='HEAD')return new Response(null,{headers:{'content-range':'0-0/4'}});
+    return fetch(url,opts);
+  };
+  await assert.rejects(backup.createBackupV3(options(dir,state,'incomplete')),/INVALID_RANGE_COUNT|AUDIT_CHANGED_DURING_EXPORT/);
+  assert.ok(!(await readdir(dir)).includes('incomplete'));
+});
+test('mutable table count mismatch and storage traversal fail closed',async t=>{
+  const dir=await setup(t),state=fixture(2),fetch=state.fetcher;
+  state.fetcher=async (url,opts)=>url.pathname.endsWith('/catalog_draft')&&opts.method==='HEAD'?new Response(null,{headers:{'content-range':'0-0/2'}}):fetch(url,opts);
+  await assert.rejects(backup.createBackupV3(options(dir,state,'changed')),/TABLE_CHANGED_DURING_EXPORT/);
+  state.fetcher=async (url,opts)=>url.pathname.endsWith('/campaign-images')?Response.json([{id:'bad',name:'../secret',metadata:{}}]):fetch(url,opts);
+  await assert.rejects(backup.createBackupV3(options(dir,state,'traversal')),/INVALID_STORAGE_ENTRY|INVALID_STORAGE_PATH/);
+});

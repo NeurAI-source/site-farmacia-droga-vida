@@ -1,5 +1,77 @@
 # Backup criptografado da aplicação
 
+## Formato v3 escalável (workflow proposto)
+
+O workflow diário usa `scripts/backup-v3.mjs` e gera um diretório de partes
+independentes comprimidas (gzip) e criptografadas (AES-256-GCM, chave de cada
+parte encapsulada em RSA-OAEP/SHA-256). O manifesto também é criptografado:
+registra todas as partes, contagens de linhas, imagens e hashes SHA-256 dos
+envelopes. Só é escrito ao concluir toda a coleta. O upload ocorre somente
+após a saída bem-sucedida do script e mantém a retenção de 30 dias.
+
+- **Coleta completa e independente:** primeiro backup, domingos (UTC) e
+  execuções manuais não reutilizam cache. Todos os demais artefatos também
+  contêm todas as tabelas e imagens; não dependem de backups anteriores nem
+  do cache para restaurar.
+- **Coleta incremental:** a tabela de auditoria Trier tem chave primária
+  numérica e é append-only pelas rotas da aplicação. Ela é exportada por
+  intervalos fixos de 10.000 IDs, com páginas de até 1.000 linhas e cursor
+  por ID (sem OFFSET crescente). O número exato de linhas por intervalo é
+  consultado no Supabase antes de reutilizar cache; intervalo incompleto,
+  desatualizado, ausente, adulterado ou final é coletado novamente. Um
+  intervalo com a mesma contagem pode conter alterações administrativas
+  com a mesma cardinalidade: a coleta completa semanal revalida o
+  conteúdo; após alterações manuais dispare uma coleta completa.
+- As demais tabelas são relidas a cada execução, com validação da
+  contagem inicial/final; jamais presumimos que sejam append-only.
+  Imagens com versão/tamanho conhecidos reaproveitam a cópia criptografada
+  quando a identidade não muda. O cache é separado, autenticado por HMAC
+  com o segredo de servidor já existente e nunca contém dados em texto
+  aberto ou chave privada. Rotação do destinatário ou segredo invalida cache.
+- Não há limite global de 100 mil linhas nem de 128 MiB por arquivo completo.
+  O limite defensivo de 128 MiB se aplica a cada resposta, parte descompactada
+  e manifesto. Se um único intervalo ou objeto exceder o limite, a execução
+  falha explicitamente e não publica um backup incompleto.
+- O v3 inclui as 28 tabelas anteriores e as novas tabelas persistentes
+  `trier_discount_sync_state`, `trier_price_runs` e `trier_price_observations`.
+  As tabelas temporárias de trava, quota e cache de registro são excluídas
+  intencionalmente (`trier_provider_lock`, `security_request_quotas`,
+  `trier_registration_cache`). As imagens privadas continuam incluídas.
+- A API REST não oferece um snapshot transacional único para múltiplas
+  requisições; a auditoria tem um limite superior de ID capturado no início.
+  A conferência de contagens detecta alterações de cardinalidade, não todas
+  as alterações concorrentes. Use a proteção transacional nativa do Supabase
+  para recuperação do banco e o backup independente para dados/Storage.
+  Backups nativos não restauram bytes de objetos eliminados do Storage.
+
+### Recuperação v3 (local, sem conectar ao banco)
+
+Descompacte o artefato do GitHub em uma pasta segura, sem alterar os arquivos
+.enc. Use a chave privada correspondente à chave pública. O caminho de saída
+precisa ser inexistente.
+
+```powershell
+$env:SECURITY_BACKUP_PRIVATE_KEY_FILE = 'C:\caminho-seguro\recovery-private.pem'
+node scripts/backup-v3.mjs restore C:\backup\application-backup-v3 C:\backup\recovery-v3
+```
+
+O resultado contém tabelas em `tables/*.ndjson` (uma linha JSON por registro,
+inclusive arquivo vazio para tabelas vazias), objetos em `storage/<bucket>/...`
+e `media-manifest.json` (tipo, tamanho e SHA-256 de cada objeto). A autenticação
+por parte, a checagem de hashes e contagens, a ordem dos IDs de auditoria, a
+proteção de caminhos e a detecção de partes ausentes impedem declarar
+recuperação completa com artefato inválido. Em falha o diretório recém-criado
+é removido. Não coloque a saída recuperada em GitHub nem a pasta de cache
+no artefato; proteja os dados privados e a chave de recuperação.
+
+A importação no banco é um processo separado e deve ser planejada em
+homologação; nenhuma restauração modifica produção automaticamente. O
+formato v1/v2 e a ferramenta antiga continuam suportados para recuperar
+arquivos antigos. Antes de liberar o v3 para produção, confirme o primeiro
+artefato real e execute recuperação em máquina segura com a chave privada.
+
+## Formatos legados v1/v2
+
 O workflow diário, às 06:17 UTC, exporta somente as tabelas de aplicação listadas em `scripts/backup.mjs` e todos os arquivos dos buckets `product-images` e `campaign-images`, incluindo imagens privadas. Guarda um artefato criptografado por 30 dias. Também pode ser executado manualmente na branch principal.
 
 Com `BACKUP_MEDIA_CACHE_DIR`, a transferência de imagens é incremental: a listagem atual continua obrigatória e arquivos com a mesma identidade, revisão e tamanho reutilizam uma cópia já criptografada. Cada artefato diário contém todas as imagens e as tabelas atuais; a restauração não depende do cache nem de artefatos anteriores. Objetos removidos deixam de integrar os próximos backups. Objetos novos, alterados ou sem revisão confiável são baixados novamente.
