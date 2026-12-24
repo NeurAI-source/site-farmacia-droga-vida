@@ -51,7 +51,7 @@ test('public carousel loops automatically, supports mouse drag and keeps flyers/
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await publicRoute(page,()=>payload([makeCampaign(1),makeCampaign(2,{kind:'post',pages:[],link_url:'https://wa.me/5517999999999'})]));
   await page.clock.install();await page.goto('/');await expect(page.locator('#campaign-carousel')).toBeVisible();
-  await expect(page.locator('.hero-photo')).toHaveAttribute('src','assets/family.webp');
+  await expect(page.locator('.hero-photo')).toHaveAttribute('src','assets/family-christmas.webp');
   await expect(page.locator('[data-campaign-pause],[data-campaign-prev],[data-campaign-next]')).toHaveCount(0);
   await expect(page.locator('.campaign-name')).toHaveText('Campanha 1');await page.clock.runFor(6000);await expect(page.locator('.campaign-name')).toHaveText('Campanha 2');
   await expect(page.locator(currentArt)).toHaveAttribute('href','https://wa.me/5517999999999');

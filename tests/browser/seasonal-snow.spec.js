@@ -149,3 +149,13 @@ test('category disclosure works with keyboard navigation and Escape', async ({ p
   await expect(toggle).toBeFocused();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
+
+
+test('the Christmas family banner decodes with the original 3:2 dimensions and matching preload', async ({ page }) => {
+  await page.goto('/');
+  const photo = page.locator('#inicio .hero-photo');
+  await expect(photo).toHaveAttribute('src', 'assets/family-christmas.webp');
+  await expect(page.locator('head link[rel="preload"][href="assets/family-christmas.webp"]')).toHaveCount(1);
+  expect(await photo.evaluate(async img => { await img.decode(); return [img.naturalWidth, img.naturalHeight]; })).toEqual([1536, 1024]);
+  await expect(photo).toBeVisible();
+});
