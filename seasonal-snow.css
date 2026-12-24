@@ -1,0 +1,53 @@
+/* Decorative, one shared 4-frame WebP; movement runs on the compositor. */
+.hero-snow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+}
+.hero-snowflake {
+  --travel: max(820px, 100vh);
+  position: absolute;
+  top: -36px;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  background: url("assets/christmas-snowflakes.webp") var(--frame) center / 400% 100% no-repeat;
+  opacity: var(--alpha);
+  animation: hero-snowfall var(--duration) linear var(--delay) infinite paused;
+}
+@supports (height: 1cqh) {
+  .hero-snowflake { --travel: calc(100cqh + 72px); }
+}
+.hero-snow.is-visible .hero-snowflake { animation-play-state: running; }
+@keyframes hero-snowfall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  33% { transform: translate3d(var(--drift), calc(var(--travel) / 3), 0) rotate(35deg); }
+  66% { transform: translate3d(calc(var(--drift) * -0.55), calc(var(--travel) * .66), 0) rotate(75deg); }
+  100% { transform: translate3d(var(--drift), var(--travel), 0) rotate(120deg); }
+}
+.hero-snowflake:nth-child(1) { --x: 3%; --size: 18px; --frame: 0%; --duration: 14s; --delay: -7s; --drift: 18px; --alpha: 0.72; }
+.hero-snowflake:nth-child(2) { --x: 16%; --size: 23px; --frame: 33.333%; --duration: 17s; --delay: -3s; --drift: -25px; --alpha: 0.65; }
+.hero-snowflake:nth-child(3) { --x: 28%; --size: 13px; --frame: 66.667%; --duration: 12s; --delay: -9s; --drift: 22px; --alpha: 0.48; }
+.hero-snowflake:nth-child(4) { --x: 40%; --size: 21px; --frame: 100%; --duration: 15s; --delay: -11s; --drift: -16px; --alpha: 0.66; }
+.hero-snowflake:nth-child(5) { --x: 53%; --size: 15px; --frame: 0%; --duration: 13s; --delay: -5s; --drift: 24px; --alpha: 0.62; }
+.hero-snowflake:nth-child(6) { --x: 66%; --size: 26px; --frame: 33.333%; --duration: 18s; --delay: -14s; --drift: -28px; --alpha: 0.77; }
+.hero-snowflake:nth-child(7) { --x: 79%; --size: 17px; --frame: 66.667%; --duration: 14s; --delay: -2s; --drift: 20px; --alpha: 0.68; }
+.hero-snowflake:nth-child(8) { --x: 92%; --size: 22px; --frame: 100%; --duration: 16s; --delay: -10s; --drift: -24px; --alpha: 0.73; }
+.hero-snowflake:nth-child(9) { --x: 9%; --size: 12px; --frame: 66.667%; --duration: 11s; --delay: -4s; --drift: -18px; --alpha: 0.5; }
+.hero-snowflake:nth-child(10) { --x: 22%; --size: 25px; --frame: 100%; --duration: 17s; --delay: -13s; --drift: 30px; --alpha: 0.72; }
+.hero-snowflake:nth-child(11) { --x: 34%; --size: 17px; --frame: 33.333%; --duration: 14s; --delay: -1s; --drift: -18px; --alpha: 0.55; }
+.hero-snowflake:nth-child(12) { --x: 47%; --size: 27px; --frame: 0%; --duration: 19s; --delay: -8s; --drift: 33px; --alpha: 0.76; }
+.hero-snowflake:nth-child(13) { --x: 60%; --size: 13px; --frame: 100%; --duration: 12s; --delay: -11s; --drift: -24px; --alpha: 0.53; }
+.hero-snowflake:nth-child(14) { --x: 72%; --size: 20px; --frame: 66.667%; --duration: 16s; --delay: -6s; --drift: 20px; --alpha: 0.67; }
+.hero-snowflake:nth-child(15) { --x: 85%; --size: 28px; --frame: 33.333%; --duration: 19s; --delay: -15s; --drift: -30px; --alpha: 0.75; }
+.hero-snowflake:nth-child(16) { --x: 97%; --size: 15px; --frame: 0%; --duration: 13s; --delay: -8s; --drift: 16px; --alpha: 0.59; }
+@media (max-width: 600px) {
+  .hero-snowflake:nth-child(n+9) { display: none; }
+  .hero-snowflake { width: calc(var(--size) * .8); height: calc(var(--size) * .8); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-snow { display: none; }
+}
