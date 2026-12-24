@@ -8,7 +8,7 @@
   container-type: size;
 }
 .hero-snowflake {
-  --travel: max(820px, 100vh);
+  --travel: var(--fallback-travel, max(820px, 100vh));
   position: absolute;
   top: -36px;
   left: var(--x);
@@ -50,4 +50,104 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-snow { display: none; }
+}
+
+/* Keep each overlay behind the readable content and clipped to its red panel. */
+#instagram .instagram-copy,
+#natal .christmas-copy,
+body > footer {
+  position: relative;
+  isolation: isolate;
+}
+#instagram .instagram-copy {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  overflow: hidden;
+  background: linear-gradient(125deg, #e60012 0%, #bd000b 100%);
+}
+body > footer { overflow: hidden; }
+.hero-snow[data-snow-zone="instagram"],
+.hero-snow[data-snow-zone="greeting"] { --fallback-travel: 480px; }
+.hero-snow[data-snow-zone="footer"] { --fallback-travel: 640px; }
+.hero-snow:not([data-snow-zone="hero"]) .hero-snowflake { opacity: calc(var(--alpha) * .82); }
+
+/* The small, static lights reuse CSS gradients; no heavy assets or animation. */
+.hero-snow::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 23px;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 12px 11px, #fff6cc 0 2px, #ffd34f 3px, #ffc64b38 6px, transparent 9px),
+    radial-gradient(circle at 40px 13px, #ffe4e4 0 2px, #ff7777 3px, #ff626240 6px, transparent 9px),
+    radial-gradient(circle at 68px 10px, #efffe7 0 2px, #82e98d 3px, #55ca7238 6px, transparent 9px),
+    radial-gradient(circle at 94px 13px, #fff4cb 0 2px, #ffcf50 3px, #ffc64b38 6px, transparent 9px);
+  background-size: 108px 23px;
+  background-repeat: repeat-x;
+  opacity: .9;
+}
+
+/* Christmas greeting: the supplied brand artwork remains intact. */
+.christmas-greeting {
+  display: grid;
+  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+  align-items: stretch;
+  border-radius: 19px;
+  overflow: hidden;
+  margin-top: 22px;
+  color: #fff;
+  background: #c9000b;
+  border: 1px solid #e9ba60;
+  box-shadow: 0 8px 25px #9d171216;
+}
+.christmas-art {
+  width: 100%;
+  height: 100%;
+  min-height: 245px;
+  display: block;
+  object-fit: cover;
+  object-position: 50% 32%;
+  aspect-ratio: 1.65;
+}
+.christmas-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: clamp(30px, 4vw, 54px);
+  overflow: hidden;
+  background: linear-gradient(135deg,#d70012 0%,#a7000b 100%);
+}
+.christmas-copy h2 {
+  color: #ffdf72;
+  font-size: clamp(36px, 4.2vw, 58px);
+  line-height: 1.04;
+  letter-spacing: -.035em;
+  margin: 0 0 15px;
+}
+.christmas-copy p {
+  max-width: 53ch;
+  font-size: clamp(15px, 1.4vw, 18px);
+  line-height: 1.6;
+  margin: 0;
+}
+.christmas-copy .christmas-signature {
+  margin-top: 18px;
+  color: #ffe7a1;
+  font-weight: 700;
+  font-size: 14px;
+}
+@media (max-width: 600px) {
+  .christmas-greeting { grid-template-columns: minmax(0,1fr); margin-top: 16px; border-radius: 15px; }
+  .christmas-art { aspect-ratio: 1.7; min-height: 0; height: auto; object-position: 50% 30%; }
+  .christmas-copy { padding: 32px 22px 26px; }
+  .christmas-copy h2 { margin-bottom: 12px; }
+  .christmas-copy .christmas-signature { margin-top: 14px; }
+  .hero-snow[data-snow-zone="greeting"] .hero-snowflake:nth-child(n+6),
+  .hero-snow[data-snow-zone="instagram"] .hero-snowflake:nth-child(n+7) { display: none; }
+  .hero-snow[data-snow-zone="footer"] { --fallback-travel: 820px; }
 }
