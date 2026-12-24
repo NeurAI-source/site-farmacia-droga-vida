@@ -80,13 +80,76 @@ function renderProducts() {
   $('#products').innerHTML = displayed.length ? displayed.slice(0,limit).map(productCard).join('') : `<div class="empty"><h3>${favoriteOnly ? 'Seus favoritos ficam aqui.' : 'Não encontramos produtos nesta seleção.'}</h3><p>${favoriteOnly ? 'Toque no coração dos produtos que você gosta.' : 'Nossa equipe pode consultar a disponibilidade para você.'}</p><a class="button red-button" href="${whatsapp('Olá! Gostaria de consultar '+(query || subcategory || category)+'.')}" target="_blank" rel="noopener noreferrer">Consultar no WhatsApp ${icon('arrow')}</a></div>`;
   $('#load-more').hidden = displayed.length <= limit; $('#clear-filters').hidden = category === 'Todos' && !query && !favoriteOnly && !subcategory;
   $('#show-all').hidden = all;
-  document.querySelectorAll('#filters [data-category]').forEach(el => el.setAttribute('aria-pressed',String(el.dataset.category === category)));
+  document.querySelectorAll('#filters [data-category], #category-menu [data-category]').forEach(el => el.setAttribute('aria-pressed',String(el.dataset.category === category)));
   document.querySelectorAll('#subfilters [data-subcategory]').forEach(el => el.setAttribute('aria-pressed',String(el.dataset.subcategory === subcategory)));
   updateCounts();
 }
 function selectCategory(name, sub = '') { category=name; subcategory=sub; all=true; query=''; $('#search').value=''; favoriteOnly=false; limit=12; renderProducts(); $('#ofertas').scrollIntoView({behavior:'smooth'}); }
+
+const categoryToggle = $('#category-toggle'), categoryMenu = $('#category-menu');
+let categoryCloseTimer, categoryPointerType = '';
+function setCategoryMenu(open) {
+  clearTimeout(categoryCloseTimer);
+  categoryMenu.hidden = !open;
+  categoryToggle.setAttribute('aria-expanded', String(open));
+}
+function closeCategoryMenuSoon() {
+  clearTimeout(categoryCloseTimer);
+  categoryCloseTimer = setTimeout(() => {
+    if (!categoryMenu.contains(document.activeElement)) setCategoryMenu(false);
+  }, 220);
+}
+const categoryItems = () => [...categoryMenu.querySelectorAll('button[data-category]')];
+categoryToggle.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') setCategoryMenu(true); });
+categoryToggle.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') closeCategoryMenuSoon(); });
+categoryMenu.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') clearTimeout(categoryCloseTimer); });
+categoryMenu.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') closeCategoryMenuSoon(); });
+categoryToggle.addEventListener('pointerdown', event => { categoryPointerType = event.pointerType; });
+categoryToggle.addEventListener('click', event => {
+  // A mouse hover may already have opened the disclosure; touch and keyboard toggle it.
+  if (event.detail !== 0 && categoryPointerType === 'mouse') { setCategoryMenu(true); return; }
+  const open = categoryMenu.hidden;
+  setCategoryMenu(open);
+  if (open && event.detail === 0) (categoryItems()[0] || categoryMenu).focus();
+});
+categoryToggle.addEventListener('keydown', event => {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault(); setCategoryMenu(true);
+  const items = categoryItems();
+  (items[event.key === 'ArrowUp' ? items.length - 1 : 0] || categoryMenu).focus();
+});
+categoryMenu.addEventListener('keydown', event => {
+  const items = categoryItems(), index = items.indexOf(document.activeElement);
+  if (!items.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+  items[next].focus();
+});
+document.addEventListener('pointerdown', event => {
+  if (!categoryToggle.contains(event.target) && !categoryMenu.contains(event.target)) setCategoryMenu(false);
+});
+document.addEventListener('focusin', event => {
+  if (!categoryToggle.contains(event.target) && !categoryMenu.contains(event.target)) setCategoryMenu(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || categoryMenu.hidden) return;
+  const restore = categoryMenu.contains(document.activeElement) || document.activeElement === categoryToggle;
+  setCategoryMenu(false);
+  if (restore) { event.preventDefault(); categoryToggle.focus(); }
+});
+function renderCategoryMenu() {
+  const activeCategories = categories.filter(item => item.active !== false).map(item => item.name);
+  const label = name => name === 'Todos' ? 'Todos os produtos' : name === 'Perfumaria e Cuidados Pessoais' ? 'Beleza e cuidados' : name;
+  categoryMenu.innerHTML = ['Todos', ...activeCategories].map(name => `<button type="button" data-category="${escape(name)}" aria-pressed="${name === category}">${escape(label(name))}</button>`).join('');
+}
 document.addEventListener('click', event => {
-  const categoryButton = event.target.closest('[data-category]'); if (categoryButton) selectCategory(categoryButton.dataset.category, categoryButton.dataset.subcategory || '');
+  const categoryButton = event.target.closest('[data-category]');
+  if (categoryButton) {
+    const fromMenu = categoryMenu.contains(categoryButton);
+    if (fromMenu) setCategoryMenu(false);
+    selectCategory(categoryButton.dataset.category, categoryButton.dataset.subcategory || '');
+    if (fromMenu) $('#products-title').focus({preventScroll:true});
+  }
   const fav = event.target.closest('[data-favorite]'); if(fav) { const id=Number(fav.dataset.favorite); favorites=favorites.includes(id)?favorites.filter(x=>x!==id):[...favorites,id]; renderProducts(); }
   const detail = event.target.closest('[data-detail]'); if(detail) showDetail(Number(detail.dataset.detail));
   const add = event.target.closest('[data-add]'); if(add) { const p=products.find(p=>p.id===Number(add.dataset.add)); if(p.variants.length) showDetail(p.id,'',true); else addToCart(p.id); }
@@ -119,6 +182,7 @@ try {
   const catalogUrl=new URL('catalog.json',import.meta.url); catalogUrl.searchParams.set('v','20261006-mobile-cache-fix-1'); const response=await fetch(catalogUrl,{cache:'no-store'}); if(!response.ok) throw new Error('Catálogo indisponível'); const sourceCatalog=await response.json(); const data=await loadInventory(sourceCatalog); products=data.products; categories=data.categories; expandedProductPage=data.expandedProductPage === true;
   cart=sanitizeCart(read('dv-cart',[]),products); const storedFavorites=read('dv-favorites',[]); favorites=Array.isArray(storedFavorites)?[...new Set(storedFavorites)].filter(id=>products.some(p=>p.id===id)):[];
   $('#filters').innerHTML=['Todos',...data.categories.map(c=>c.name)].map(c=>`<button data-category="${escape(c)}" aria-pressed="${c==='Todos'}">${escape(c==='Perfumaria e Cuidados Pessoais'?'Beleza e cuidados':c)}</button>`).join('');
+  renderCategoryMenu();
   renderProducts();
   startInventoryUpdates(sourceCatalog,next=>{products=next.products;cart=sanitizeCart(cart,products);refreshStockMarkup(products);renderProducts();const detailProduct=products.find(p=>p.id===Number($('#detail-dialog').dataset.productId));if(detailProduct&&$('#detail-dialog').open)$('#detail-price').innerHTML=priceHtml(detailProduct,$('#variant')?.value||'');updateCounts();chatCart.refresh();});
   if(new URLSearchParams(window.location.search).get('prePedido') === '1') {
@@ -126,6 +190,7 @@ try {
     history.replaceState(null,'',window.location.pathname+window.location.hash);
   }
 } catch(error) {
+  categoryMenu.innerHTML='<p class="category-menu-status">Não foi possível carregar as categorias. Tente atualizar a página.</p>';
   $('#results').textContent='Não foi possível carregar o catálogo.';$('#products').innerHTML=`<div class="empty"><h3>Estamos aqui para ajudar.</h3><p>Consulte nossos produtos diretamente com a equipe.</p><a class="button red-button" href="https://wa.me/5517996630482" target="_blank" rel="noopener noreferrer">Falar no WhatsApp</a></div>`;
 }
 
