@@ -56,3 +56,62 @@
 @media(max-width:760px){.variant.shade-variant{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.variant-lookup .text-button{flex-basis:100%;width:100%;font-size:12px}}
 /* Keep every administrative destination reachable as new tools are added. */
 @media(min-width:761px){.sidebar{overflow-y:auto;overscroll-behavior:contain}.sidebar>.logo,.sidebar>.workspace,.sidebar>nav,.sidebar>.side-bottom{flex-shrink:0}}
+
+/* Products only: fit the available workspace instead of letting long names
+   push row actions beyond the viewport. Edit is adjacent to the product. */
+#catalog-view .catalog-table{table-layout:fixed;white-space:normal;width:100%}
+#catalog-view .catalog-table th,#catalog-view .catalog-table td{padding:12px 10px;vertical-align:middle}
+#catalog-view .catalog-table th:first-child{width:43%}
+#catalog-view .catalog-table th:nth-child(2){width:12%;min-width:0}
+#catalog-view .catalog-table th:nth-child(3){width:20%}
+#catalog-view .catalog-table th:nth-child(4){width:10%}
+#catalog-view .catalog-table th:nth-child(5){width:7%}
+#catalog-view .catalog-table th:nth-child(6){width:8%}
+#catalog-view .catalog-table td:first-child{display:table-cell;min-width:0;overflow-wrap:anywhere}
+#catalog-view .catalog-table td:first-child>div{display:inline-block;vertical-align:middle;width:calc(100% - 80px);min-width:0}
+#catalog-view .catalog-table td:first-child>img{vertical-align:middle;margin:0 8px;width:38px;height:48px}
+#catalog-view .catalog-table td:first-child>input{vertical-align:middle;margin:0;flex:none}
+#catalog-view .catalog-table .catalog-meta{overflow-wrap:anywhere}
+#catalog-view .catalog-table .badge{display:inline-block;white-space:nowrap;max-width:100%}
+#catalog-view .catalog-table .catalog-edit{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:7px 9px;border:1px solid #f4c7ca;border-radius:7px;background:#fff3f4;white-space:nowrap}
+#catalog-view .catalog-table .catalog-edit:hover{background:#ffe3e5;border-color:var(--red)}
+@media(min-width:1101px) and (max-width:1250px){
+  #catalog-view .catalog-table th:first-child{width:39%}
+  #catalog-view .catalog-table th:nth-child(2){width:13%}
+  #catalog-view .catalog-table th:nth-child(3){width:18%}
+  #catalog-view .catalog-table th:nth-child(4){width:11%}
+  #catalog-view .catalog-table th:nth-child(5){width:9%}
+  #catalog-view .catalog-table th:nth-child(6){width:10%}
+}
+/* Narrow view: all fields stay visible in responsive rows, not a wide
+   horizontally scrolling table. Selection remains in the product cell. */
+@media(max-width:1100px){
+  #catalog-view .catalog-table,#catalog-view .catalog-table tbody{display:block}
+  #catalog-view .catalog-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #catalog-view .catalog-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;row-gap:10px;padding:14px 12px;border-top:1px solid var(--line)}
+  #catalog-view .catalog-table td{display:block;border:0;padding:0;min-width:0}
+  #catalog-view .catalog-table td:first-child{display:grid;grid-template-columns:auto 38px minmax(0,1fr);align-items:center;gap:8px}
+  #catalog-view .catalog-table td:first-child>div{width:auto;display:block;min-width:0}
+  #catalog-view .catalog-table td:first-child>img{margin:0;width:38px;height:48px}
+  #catalog-view .catalog-table .catalog-actions{align-self:start}
+  #catalog-view .catalog-table .catalog-edit{min-height:44px;padding:9px 10px}
+  #catalog-view .catalog-table .catalog-meta{padding:8px 10px;border-radius:8px;background:#f8f8fa}
+  #catalog-view .catalog-table .catalog-meta::before{content:attr(data-label);display:block;font-size:10px;color:var(--muted);margin-bottom:3px}
+  #catalog-view .catalog-table tr{grid-template-columns:minmax(0,1fr) minmax(78px,auto)}
+  #catalog-view .catalog-table td:nth-child(3),#catalog-view .catalog-table td:nth-child(5){grid-column:1}
+  #catalog-view .catalog-table td:nth-child(4),#catalog-view .catalog-table td:nth-child(6){grid-column:2}
+  #catalog-view .catalog-table td:nth-child(2),#catalog-view .catalog-table td:nth-child(4),#catalog-view .catalog-table td:nth-child(6){justify-self:stretch}
+  #catalog-view .catalog-table .catalog-edit{width:100%}
+}
+/* Small phones: give long commercial names the whole row and place the
+   action immediately beneath them. Reserve scroll space for the floating
+   assistant so the final product's actions and status remain accessible. */
+@media(max-width:520px){
+  #catalog-view{padding-bottom:90px}
+  #catalog-view .toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:14px 12px}
+  #catalog-view .toolbar input,#catalog-view #category-filter{grid-column:1/-1;width:100%;min-width:0}
+  #catalog-view .toolbar select{width:100%;min-width:0}
+  #catalog-view .catalog-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #catalog-view .catalog-table td:first-child,#catalog-view .catalog-table td:nth-child(2){grid-column:1/-1}
+  #catalog-view .catalog-table .catalog-edit{font-size:13px}
+}
