@@ -262,3 +262,42 @@ test('one hundred products are reviewed and committed through existing batches o
 test('opening another editor while photos upload cannot save its unconfirmed form changes',async({page})=>{
  const state=await setup(page);await pendingPhotos(page,state);await localPhoto(page);await page.locator('[data-approve-index="0"]').check();const before=structuredClone(state.catalog);state.uploadBarrier=new Promise(resolve=>state.releaseUpload=resolve);page.once('dialog',d=>d.accept());await page.locator('[data-attach]').click();await expect.poll(()=>state.calls.some(c=>c.upload)).toBe(true);await page.locator('.sidebar [data-view="products"]').click();await page.locator('#new-product').click();await page.locator('#product-form [name=name]').fill('Formulário ainda não confirmado');state.releaseUpload();await expect(page.locator('[data-photo-status]')).toContainText('cadastro aberto');expect(state.catalog).toEqual(before);expect(state.calls.some(c=>c.payload)).toBe(false);await page.locator('#close-editor').click();await page.locator('.sidebar [data-view="photos"]').click();await expect(page.locator('[data-approve-index="0"]')).toBeChecked();
 });
+
+test('product editing stays in view with long names at desktop and narrow widths',async({page})=>{
+ const state=await setup(page);const p=state.catalog.products[0];
+ p.name='TRIPLO IMUNO 30 CÁPSULAS SUPLEMENTO COM NOME COMERCIAL LONGO PARA TESTE DE VISIBILIDADE DO BOTÃO EDITAR';
+ p.shortCode='997701';p.variants=[];p.detail='30 cápsulas';
+ await page.reload();await expect(page.locator('#login-screen')).toBeHidden();
+ await page.locator('.sidebar [data-view="products"]').click();
+ await page.locator('#search').fill('997701');const row=page.locator('#rows tr');
+ await expect(row).toHaveCount(1);
+ for(const width of [1360,1280,1101,1024,760,390,320]){
+  await page.setViewportSize({width,height:768});
+  const button=row.locator('[data-edit]');
+  await button.scrollIntoViewIfNeeded();
+  // The table itself must not horizontally scroll to expose any field.
+  const geometry=await row.evaluate(el=>{
+   const container=el.closest('.table-scroll'),box=container.getBoundingClientRect();
+   const edit=el.querySelector('[data-edit]').getBoundingClientRect();
+   const product=el.querySelector('td strong').getBoundingClientRect();
+   return {width:innerWidth,tableOverflow:container.scrollWidth-container.clientWidth,
+     pageOverflow:document.documentElement.scrollWidth-innerWidth,scrollLeft:container.scrollLeft,
+     editLeft:edit.left,editRight:edit.right,containerLeft:box.left,containerRight:box.right,productRight:product.right,productBottom:product.bottom,editTop:edit.top};
+  });
+  expect(geometry.tableOverflow,JSON.stringify(geometry)).toBeLessThanOrEqual(1);
+  expect(geometry.pageOverflow,JSON.stringify(geometry)).toBeLessThanOrEqual(1);
+  expect(geometry.scrollLeft).toBe(0);expect(geometry.editLeft).toBeGreaterThanOrEqual(geometry.containerLeft);
+  expect(geometry.editRight).toBeLessThanOrEqual(Math.min(geometry.width,geometry.containerRight)+1);
+  if(width>520)expect(geometry.productRight).toBeLessThanOrEqual(geometry.editLeft+1);
+  else expect(geometry.productBottom).toBeLessThanOrEqual(geometry.editTop+1);
+  await row.locator('[data-bulk-product]').check();await expect(page.locator('[data-bulk-count]')).toHaveText('1 selecionado(s)');await row.locator('[data-bulk-product]').uncheck();
+  await button.click();await expect(page.locator('#editor')).toBeVisible();
+  await expect(page.locator('[name=name]')).toHaveValue(p.name);
+  await page.locator('#close-editor').click();await expect(page.locator('#editor')).toBeHidden();
+  if([1360,390,320].includes(width)){await row.evaluate(el=>el.scrollIntoView({block:'center'}));await page.screenshot({path:test.info().outputPath('catalog-layout-'+width+'.png')});}
+ }
+ await page.setViewportSize({width:1360,height:768});await page.locator('#search').fill('');await expect(page.locator('#rows tr')).toHaveCount(state.catalog.products.length);
+ await page.locator('#catalog-view .table-scroll').evaluate(el=>el.scrollIntoView({block:'start'}));
+ await page.screenshot({path:test.info().outputPath('catalog-layout-list-1360.png')});
+ expect(state.calls.some(c=>c.payload||c.action==='publish')).toBe(false);
+});
