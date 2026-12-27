@@ -9,7 +9,7 @@ import {completeTaxonomy} from '../admin/category-intelligence.js';
 import {validateCatalog} from '../catalog-validation.js';
 const actor='11111111-1111-4111-8111-111111111111';
 const base=JSON.parse(await readFile(new URL('../catalog.json',import.meta.url)));
-const row=(code='123')=>({shortCode:code,externalId:'sku-'+code,ean:'7891234567890',name:'SHAMPOO DOVE BOND INTENSE REPAIR 250ML',description:'Descrição retornada pela Trier.',priceCents:1999,regularPriceCents:2499,stockQuantity:4,active:true,storeId:'2',fetchedAt:new Date().toISOString()});
+const row=(code='123')=>({shortCode:code,externalId:'sku-'+code,ean:'7891234567890',name:'SHAMPOO DOVE BOND INTENSE REPAIR 250ML',description:'Descrição retornada pela Trier.',priceCents:1999,regularPriceCents:2499,stockQuantity:4,active:true,storeId:'2',fetchedAt:new Date().toISOString(),discountStatus:'checked'});
 const small=()=>({...structuredClone(base),products:[]});
 test('registration suggestions preserve facts, identify brand and quantity without assuming laboratory equals brand',()=>{
  const s=suggestRegistration(row(),completeTaxonomy(base).categories);assert.equal(s.name,'Shampoo Dove Bond Intense Repair 250 mL');assert.equal(s.brand,'Dove');assert.equal(s.category,'Cabelos');assert.equal(s.detail,'250 mL');assert.equal(s.description,row().description);
@@ -115,17 +115,14 @@ test('additive database migration: atomic audit, concurrency, idempotency, RLS a
  }finally{await db.close();}
 });
 
-test('registration preview queries the selected product discount instead of scanning all ERP promotions',async()=>{
+test('registration preview reuses regular branch discount from the product response, without legacy promotion call',async()=>{
  const calls=[],saved=[];
  const env=k=>({TRIER_INTEGRATION_ENABLED:'true',TRIER_BASE_URL:settings.baseUrl,TRIER_API_TOKEN:settings.token,TRIER_STORE_ID:'2'}[k]||'');
  const db={from(table){assert.equal(table,'trier_registration_cache');return {insert:async value=>{saved.push(value);return {data:null};}};}};
  const result=await discoveryAction({body:{action:'registration-preview',codes:['00900123']},db,env,user:{id:actor},fetcher:async(url,options)=>{
   calls.push(url);assert.equal(options.method,'GET');assert.equal(options.headers.get('Authorization'),'Bearer '+settings.token);
-  if(url.pathname.includes('/desconto/')){
-   assert.equal(url.pathname,'/sgfpod1/rest/integracao/produto/desconto/melhor/obter-v1');assert.equal(url.searchParams.get('codigoProduto'),'900123');assert.equal(url.searchParams.get('considerarTodasCondicoesPagamento'),'false');assert.equal(url.searchParams.get('removerRestricaoEstoque'),'true');
-   return Response.json([{codigoProduto:900123,valorVenda:21.02,valorPromocao:19.99,codigoCondicaoPagamento:null,nomeCondicaoPagamento:null}]);
-  }
-  return Response.json([wire(900123,{integracaoEcommerce:true,valorVenda:21.02})]);
+  assert.match(url.pathname,/\/produto\/obter-v1$/);assert.deepEqual(url.searchParams.getAll('codigo'),['900123']);
+  return Response.json([wire(900123,{valorVenda:21.02,valorVendaEcommerce:25.99,percentualDesconto:4.9})]);
  }});
- assert.equal(calls.length,3);assert.equal(result.rows[0].priceCents,1999);assert.equal(result.rows[0].regularPriceCents,2102);assert.equal(result.rows[0].discountStatus,'checked');assert.equal(saved.length,1);assert.equal(saved[0].actor_id,actor);assert.match(saved[0].key,/^preview:/);
+ assert.equal(calls.length,1);assert.equal(result.rows[0].priceCents,1999);assert.equal(result.rows[0].regularPriceCents,2102);assert.equal(result.rows[0].discountStatus,'checked');assert.equal(saved.length,1);assert.equal(saved[0].actor_id,actor);assert.match(saved[0].key,/^preview:/);
 });

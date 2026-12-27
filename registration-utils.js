@@ -60,6 +60,9 @@ export function buildRegistration(catalog,rows,choices,now=new Date().toISOStrin
     if(!r||seen.has(codeKey(r.shortCode)))throw Error('Seleção inválida ou repetida.');seen.add(codeKey(r.shortCode));
     if(choice.mode==='skip'){report.push({code:r.shortCode,status:'ignored'});continue;}
     if(!Number.isSafeInteger(r.priceCents)||r.priceCents<=0)throw Error(`Preço indisponível para ${r.shortCode}. Revise antes de importar.`);
+    // A failed discount query must not erase an existing promotion or create
+    // a new listing at a possibly incorrect price. Skip or use manual review.
+    if(r.discountStatus!=='checked'||(r.regularPriceCents!=null&&(!Number.isSafeInteger(r.regularPriceCents)||r.regularPriceCents<=r.priceCents)))throw Error(`Preço promocional não confirmado para ${r.shortCode}. Ignore este item e revise manualmente antes de importar.`);
     const suggestion=suggestRegistration(r,next.categories,next.products.map(p=>p.brand));
     const candidate={name:r.name,shortCode:r.shortCode,ean:r.ean||'',trier:{id:r.externalId||r.shortCode}};
     const duplicates=findDuplicates(candidate,next.products);

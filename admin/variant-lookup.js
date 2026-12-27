@@ -23,7 +23,7 @@ export function mountVariantLookup(row,{request,getCatalog,getProductId}){
    const duplicate=getCatalog().products.some(p=>[p,...p.variants].some(v=>canonicalCode(v.shortCode)===key&&(p.id!==getProductId()||v===p||v.size!==size)));
    if(duplicate){status.textContent='Código já usado em outro produto/tamanho. Confira antes de salvar.';return;}
    if(formShade()){found={...shadeSuggestion(r.name),code:key};suggestion.hidden=!found.number&&!found.name;}
-   status.textContent=`Trier · filial 2 · ${r.name} · Estoque: ${r.stockQuantity} ${formShade()?'unidade(s)':'pacote(s)'} · Por R$ ${(r.priceCents/100).toFixed(2).replace('.',',')}. Confira tamanho e quantidade da embalagem. Salve e publique; o estoque público usa a sincronização periódica, sem copiar saldos entre tamanhos.`;
+   status.textContent=`Trier · filial 2 · ${r.name} · Estoque: ${r.stockQuantity} ${formShade()?'unidade(s)':'pacote(s)'} · ${r.discountStatus==='checked'?(r.regularPriceCents?'De R$ '+(r.regularPriceCents/100).toFixed(2).replace('.',',')+' / ':'')+'Por R$ '+(r.priceCents/100).toFixed(2).replace('.',','):'Preço de referência R$ '+(r.priceCents/100).toFixed(2).replace('.',',')+' (desconto não confirmado)'}. Confira tamanho e quantidade da embalagem. Salve e publique; o estoque público usa a sincronização periódica, sem copiar saldos entre tamanhos.`;
   }catch{if(current())status.textContent='Não foi possível consultar. O código e os campos foram preservados; tente novamente.';}
   finally{if(current())button.disabled=false;}
  }
