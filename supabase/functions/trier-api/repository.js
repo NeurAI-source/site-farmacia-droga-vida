@@ -1,3 +1,22 @@
+// The PostgREST row cap is independent of the number of registered products.
+// Use the unique reduced code as a stable cursor and stop only on an empty page.
+export async function readInventoryPages(makeQuery, maxRows = 100000) {
+  const rows=[],seen=new Set(); let cursor;
+  for (;;) {
+    let query=makeQuery().not('trier_reduced_code','is',null).order('trier_reduced_code',{ascending:true}).limit(500);
+    if (cursor!==undefined) query=query.gt('trier_reduced_code',cursor);
+    const {data,error}=await query;
+    if(error||!Array.isArray(data))throw Error('database_operation_failed');
+    if(!data.length)return rows;
+    for(const row of data){
+      const code=row.trier_reduced_code;
+      if(typeof code!=='string'||!code||seen.has(code))throw Error('invalid_inventory_page');
+      seen.add(code);rows.push(row);
+      if(rows.length>maxRows)throw Error('inventory_page_limit_exceeded');
+    }
+    cursor=data.at(-1).trier_reduced_code;
+  }
+}
 export function repository(db, storeId) {
   const checked = result => { if (result.error) throw Error('database_operation_failed'); return result.data; };
   return {

@@ -1,6 +1,6 @@
 import { allowedOrigin } from '../cors.js';
 import { config, TrierClient, InventoryService, publicStock } from './integration.js';
-import { repository } from './repository.js';
+import { repository, readInventoryPages } from './repository.js';
 import { verifiedServerRequest, verifiedScheduledRequest } from './server-auth.js';
 import { readJson, verifiedSession, panelQuota, RequestLimitError } from '../security.js';
 import { createOfficialContract, officialPolicy as policy } from './official-contract.js';
@@ -23,9 +23,12 @@ export function createHandler(db, env, {background} = {}) { return async req => 
       if (bulk) {
         const products = publication?.catalog?.products?.filter(p => p.active) || [];
         if (!products.length) return reply({inventory:[]});
-        const {data,error} = await db.from('trier_inventory').select('product_id,variant_id,trier_reduced_code,stock_quantity,availability,external_price_cents,external_regular_price_cents,last_trier_sync_at,last_trier_price_sync_at').eq('store_id',env('TRIER_STORE_ID')).in('product_id',products.map(p=>p.id));
-        if(error) throw error;
-        const rows=(data||[]).filter(row=>row.last_trier_sync_at && products.some(p=>p.id===row.product_id && String(Number((row.variant_id?p.variants?.find(v=>v.id===row.variant_id)?.shortCode:p.shortCode)||''))===String(Number(row.trier_reduced_code))));
+        const data=[];
+        for(let i=0;i<products.length;i+=200){
+          const ids=products.slice(i,i+200).map(p=>p.id);
+          data.push(...await readInventoryPages(()=>db.from('trier_inventory').select('product_id,variant_id,trier_reduced_code,stock_quantity,availability,external_price_cents,external_regular_price_cents,last_trier_sync_at,last_trier_price_sync_at').eq('store_id',env('TRIER_STORE_ID')).in('product_id',ids)));
+        }
+        const rows=data.filter(row=>row.last_trier_sync_at && products.some(p=>p.id===row.product_id && String(Number((row.variant_id?p.variants?.find(v=>v.id===row.variant_id)?.shortCode:p.shortCode)||''))===String(Number(row.trier_reduced_code))));
         return reply({inventory:rows.map(publicStock)});
       }
       const product = publication?.catalog?.products?.find((p) => String(p.id)===id && p.active);
@@ -83,9 +86,8 @@ export function createHandler(db, env, {background} = {}) { return async req => 
     if(settings.enabled) {
       const linked=await db.rpc('trier_refresh_bindings',{integrated_store:settings.storeId});
       if(linked.error) throw linked.error;
-      const {data,error}=await db.from('trier_inventory').select('trier_reduced_code').eq('store_id',settings.storeId);
-      if(error) throw error;
-      codes=(data||[]).map(row=>row.trier_reduced_code).filter(Boolean);
+      const data=await readInventoryPages(()=>db.from('trier_inventory').select('trier_reduced_code').eq('store_id',settings.storeId),settings.maxProducts);
+      codes=data.map(row=>row.trier_reduced_code);
     }
     const officialContract=createOfficialContract(codes,env('TRIER_DELIVERY_PRODUCT_CODE')||'46295',{discountsEnabled:false});
     const repo=repository(db,settings.storeId);
