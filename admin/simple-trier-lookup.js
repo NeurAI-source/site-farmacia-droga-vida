@@ -48,6 +48,7 @@ export function mountSimpleTrierLookup({form,dialog,request,getCatalog,getEditin
     const editing=getEditing(),data=values(found),applied=[];
     const pricePairProtected=!overwrite&&(dirty.has('price')||dirty.has('oldPrice')||editing&&(field('price').value.trim()!==''||field('oldPrice').value.trim()!==''));
     for(const n of names){
+      if(found.discountStatus!=='checked'&&(n==='price'||n==='oldPrice'))continue;
       if(pricePairProtected&&(n==='price'||n==='oldPrice')){
         // A missing regular price may be filled if it belongs to the exact same
         // current sale price. Never pair it with another manually chosen price.
@@ -60,7 +61,7 @@ export function mountSimpleTrierLookup({form,dialog,request,getCatalog,getEditin
       if(!data[n]&&n!=='oldPrice')continue;
       input.value=data[n];filled.set(n,data[n]);dirty.delete(n);applied.push(n);
     }
-    source=found;
+    source=found.discountStatus==='checked'?found:null;
     const suggestion=classificationFor(found);
     const categoryAllowed=overwrite||(!editing&&!dirty.has('category')&&!dirty.has('subcategory'));
     if(onFilled?.({suggestion,categoryAllowed}))for(const n of ['category','subcategory']){filled.set(n,field(n).value);dirty.delete(n);}
@@ -91,8 +92,8 @@ export function mountSimpleTrierLookup({form,dialog,request,getCatalog,getEditin
       if(duplicate){status.textContent=`Este código já está cadastrado em ${duplicate.name}${duplicate.size?' — '+duplicate.size:''}. Abra o cadastro existente para evitar duplicação.`;editButton.hidden=false;return;}
       apply();
       const suggested=values(found),classification=classificationFor(found);
-      const priceNote=row.regularPriceCents?'De confirmado na promoção Trier.':row.discountStatus==='checked'?'De não preenchido: a Trier não confirmou um par De/Por universal válido.':'De não preenchido: a consulta de promoções não foi concluída; tente novamente.';
-      status.textContent=`Trier · filial 2 · ${row.name} · EAN ${row.ean||'não informado'} · ${row.regularPriceCents?'De '+money(row.regularPriceCents)+' / ':''}Por ${money(row.priceCents)} · Estoque consultado: ${row.stockQuantity} · ${row.active?'ativo':'inativo'}. Consultado em ${new Date(row.fetchedAt).toLocaleString('pt-BR')}. Marca: ${suggested.brand||'revisar'} e apresentação: ${suggested.detail||'revisar'} são sugestões pelo nome. Categoria/subcategoria sugeridas: ${classification.category?classification.category+' / '+(classification.subcategory||'revisar'):'revisar manualmente'}. ${priceNote} Campos preenchidos por você foram preservados. Confira antes de salvar.`;
+      const priceNote=row.regularPriceCents?'De confirmado na promoção Trier.':row.discountStatus==='checked'?'De não preenchido: a Trier não confirmou um par De/Por universal válido.':'Preços não preenchidos: a consulta de promoções não foi concluída; revise manualmente.';
+      status.textContent=`Trier · filial 2 · ${row.name} · EAN ${row.ean||'não informado'} · ${row.discountStatus==='checked'?(row.regularPriceCents?'De '+money(row.regularPriceCents)+' / ':'')+'Por '+money(row.priceCents):'Preço de referência '+money(row.priceCents)} · Estoque consultado: ${row.stockQuantity} · ${row.active?'ativo':'inativo'}. Consultado em ${new Date(row.fetchedAt).toLocaleString('pt-BR')}. Marca: ${suggested.brand||'revisar'} e apresentação: ${suggested.detail||'revisar'} são sugestões pelo nome. Categoria/subcategoria sugeridas: ${classification.category?classification.category+' / '+(classification.subcategory||'revisar'):'revisar manualmente'}. ${priceNote} Campos preenchidos por você foram preservados. Confira antes de salvar.`;
       applyButton.hidden=false;
     }catch(error){if(current())status.textContent=error.requiresLogin?error.message:'Não foi possível confirmar os dados desse código na Trier. Seus campos foram preservados. Confira o código ou continue manualmente.';}
     finally{if(current())lookupButton.disabled=false;}

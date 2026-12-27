@@ -82,7 +82,7 @@ async function setup(page,{role='admin',offline=false,lost=false}={}){
      const b=req.postDataJSON();state.calls.push(b);if(state.offline)return route.fulfill({status:503,json:{error:'provider_unavailable'}});
      if(b.action==='registration-search'){
        if(!['browse','name','code','ean'].includes(b.mode)||(b.mode==='code'||b.mode==='ean')&&!b.query)return route.fulfill({status:400,json:{error:'invalid_query'}});
-       data={rows:state.rows.filter(r=>b.mode==='code'?String(Number(r.shortCode))===String(Number(b.query)):b.mode==='ean'?r.ean===b.query:true),nextOffset:2,hasMore:false};
+       data={rows:state.rows.filter(r=>b.mode==='code'?b.query.trim().split(/[\s,;]+/).map(v=>String(Number(v))).includes(String(Number(r.shortCode))):b.mode==='ean'?r.ean===b.query:true),nextOffset:2,hasMore:false};
      }
      if(b.action==='registration-preview'){if(state.lookupBarrier)await state.lookupBarrier;const rows=state.rows.filter(r=>b.codes.some(code=>String(Number(code))===String(Number(r.shortCode)))),previewId='preview:'+crypto.randomUUID();state.previews.set(previewId,rows);data={rows,previewId};}
    }else if(url.pathname.endsWith('/admin-api')){
@@ -146,7 +146,7 @@ test('a lookup response arriving after another editor opens cannot fill the wron
 });
 
 test('a regular price and unknown brand do not invent a promotion or infer a laboratory as brand',async({page})=>{
- const state=await setup(page);state.rows[0]={...state.rows[0],name:'PRODUTO NOVO',laboratory:'Dove',regularPriceCents:null,discountStatus:'unavailable'};await page.locator('#new-product').click();const f=page.locator('#product-form');await f.locator('[name=shortCode]').fill('900001');await f.locator('[name=ean]').click();await expect(f.locator('[name=price]')).toHaveValue('19.99');await expect(f.locator('[name=oldPrice]')).toHaveValue('');await expect(f.locator('[name=brand]')).toHaveValue('');await expect(f.locator('[name=detail]')).toHaveValue('');
+ const state=await setup(page);state.rows[0]={...state.rows[0],name:'PRODUTO NOVO',laboratory:'Dove',regularPriceCents:null,discountStatus:'unavailable'};await page.locator('#new-product').click();const f=page.locator('#product-form');await f.locator('[name=shortCode]').fill('900001');await f.locator('[name=ean]').click();await expect(f.locator('[data-trier-lookup-status]')).toContainText('Preços não preenchidos');await expect(f.locator('[name=price]')).toHaveValue('');await expect(f.locator('[name=oldPrice]')).toHaveValue('');await expect(f.locator('[name=brand]')).toHaveValue('');await expect(f.locator('[name=detail]')).toHaveValue('');
 });
 
 test('lookup applies category/subcategory from the official group even when the custom display name has no classification rule',async({page})=>{
@@ -300,4 +300,28 @@ test('product editing stays in view with long names at desktop and narrow widths
  await page.locator('#catalog-view .table-scroll').evaluate(el=>el.scrollIntoView({block:'start'}));
  await page.screenshot({path:test.info().outputPath('catalog-layout-list-1360.png')});
  expect(state.calls.some(c=>c.payload||c.action==='publish')).toBe(false);
+});
+
+
+test('pasted codes show verified DE/POR, while a failed discount is blocked from automatic import',async({page})=>{
+ const state=await setup(page);state.rows[1].discountStatus='unavailable';state.rows[1].regularPriceCents=null;const before=structuredClone(state.catalog);
+ await page.locator('.sidebar [data-view=registration]').click();
+ const view=page.locator('#registration-view');await view.locator('[name=query]').fill('900001, 900002');
+ await view.getByRole('button',{name:'Consultar Trier',exact:true}).click();
+ await expect(view.locator('[data-results] tr')).toHaveCount(2);
+ await expect(view.locator('[data-results] tr').first()).toContainText(/De.*24,99.*Por.*19,99/);
+ await expect(view.locator('[data-results] tr').last()).toContainText('desconto não confirmado');
+ await view.getByRole('button',{name:'Selecionar página',exact:true}).click();await view.getByRole('button',{name:'Revisar selecionados',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Revisar importação da Trier'});await expect(dialog).toBeVisible();
+ const missing=dialog.locator('fieldset').filter({hasText:'900002'});await expect(missing.locator('[name=mode]')).toHaveValue('skip');await expect(missing.locator('[name=mode]')).toBeDisabled();
+ await expect(missing.locator('[name=updateCommercial]')).toBeDisabled();
+ expect(state.catalog).toEqual(before);expect(state.calls.some(c=>c.action==='registration-commit'||c.action==='publish')).toBe(false);
+});
+test('manual apply cannot erase an existing price pair when discount is unavailable',async({page})=>{
+ const state=await setup(page);const p=state.catalog.products[0];p.shortCode='900001';p.priceCents=1499;p.oldPriceCents=2499;
+ state.rows[0]={...state.rows[0],priceCents:2499,regularPriceCents:null,discountStatus:'unavailable'};
+ await page.reload();await expect(page.locator('#login-screen')).toBeHidden();await page.locator('.sidebar [data-view=products]').click();await page.locator(`#rows [data-edit="${p.id}"]`).click();
+ const f=page.locator('#product-form');await f.getByRole('button',{name:'Consultar código na Trier',exact:true}).click();await expect(f.locator('[data-trier-lookup-status]')).toContainText('Preços não preenchidos');
+ page.once('dialog',d=>d.accept());await f.getByRole('button',{name:'Usar os dados encontrados',exact:true}).click();
+ await expect(f.locator('[name=price]')).toHaveValue('14.99');await expect(f.locator('[name=oldPrice]')).toHaveValue('24.99');expect(state.calls.some(c=>c.payload||c.action==='publish')).toBe(false);
 });

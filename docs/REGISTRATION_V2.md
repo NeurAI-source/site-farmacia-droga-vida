@@ -6,7 +6,7 @@ escrita no ERP. Filial 2, cron e lease de sincronização existentes preservados
 
 ## Fluxo
 
-**Importar da Trier** consulta por código reduzido ou EAN; leitor externo pode
+**Importar da Trier** consulta por código reduzido ou EAN; até 50 códigos reduzidos podem ser colados separados por vírgula, espaço ou ponto e vírgula. São normalizados e consultados em grupos de até 30, com código exato e ausências explícitas. Leitor externo pode
 digitar o EAN. A câmera depende de `BarcodeDetector`, HTTPS e consentimento do
 usuário; quando indisponível o painel informa e permite digitação.
 
@@ -20,8 +20,7 @@ operação, respeita marca/categoria sugerida e informa o limite.
 
 O backend guarda páginas consultadas por 15 minutos em cache privado. Cache
 antigo preservado em falha é identificado; não autoriza importação sem nova
-prévia. A prévia consulta até 30 códigos, verifica promoções com o mesmo contrato
-oficial da integração e pertence ao usuário por 15 minutos. O token Trier fica
+prévia. A prévia consulta até 30 códigos e calcula DE/POR a partir de valorVenda e percentualDesconto na mesma resposta oficial que fornece estoque e identidade, usando o cálculo da sincronização periódica. O percentual zero explícito indica ausência de oferta; percentual ausente ou inválido é indisponível, nunca zero presumido. A consulta de cadastro não depende do endpoint antigo de campanhas. A prévia pertence ao usuário por 15 minutos. O token Trier fica
 somente no ambiente da função.
 
 Na revisão, o usuário confere cada linha: ignorar existentes, criar rascunho,
@@ -37,7 +36,7 @@ automaticamente outros tamanhos ou famílias. O vínculo a outro produto é expl
 Novos produtos são inativos e pendentes de foto. `product-pending.svg` é uma
 indicação textual de pendência, não uma foto de produto inventada. Não podem ser
 ativados/publicados antes da foto real. Não se presume estoque de filial 1.
-Produtos sem preço válido não são importados: ignorar a linha e revisar na origem.
+Produtos sem um preço válido ou desconto confirmado não são importados automaticamente: a linha fica bloqueada/ignorada. No editor manual, uma consulta sem promoção confirmada pode preencher identidade e estoque, mas não substitui os campos DE/POR, nem por aplicação explícita dos dados encontrados. Valores manuais existentes continuam preservados.
 
 Confirmações em grupos de até 30 usam chave idempotente e versão esperada do
 catálogo, com relatório por código. Uma resposta perdida pode ser recuperada
