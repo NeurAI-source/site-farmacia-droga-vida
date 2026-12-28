@@ -6,7 +6,21 @@ test('New year greeting preserves the square brand favicon and does not obstruct
   await expect(page.locator('.new-year-band')).toContainText('Feliz 2027!');
   await expect(page.locator('.new-year-decoration')).toHaveAttribute('aria-hidden','true');
   await expect(page.locator('.new-year-decoration')).toHaveCSS('pointer-events','none');
-  await expect(page.locator('header .brand img')).toHaveAttribute('src','assets/logo.png');
+  const festiveLogos=page.locator('[data-new-year-brand] img');
+  await expect(festiveLogos).toHaveCount(2);
+  for (const logo of await festiveLogos.all()) {
+    await expect(logo).toHaveAttribute('src','assets/logo-new-year-2027.png');
+    await logo.scrollIntoViewIfNeeded();
+    await expect(logo).toBeVisible();
+    await expect(logo).toHaveCSS('filter','none');
+    await expect(logo).toHaveCSS('object-fit','contain');
+    expect(await logo.evaluate(async img=>{
+      await img.decode();
+      const a=img.getBoundingClientRect(), b=img.parentElement.getBoundingClientRect();
+      const s=getComputedStyle(img);
+      return {dimensions:[img.naturalWidth,img.naturalHeight], inside:a.left>=b.left-1&&a.right<=b.right+1&&a.top>=b.top-1&&a.bottom<=b.bottom+1, fits:s.objectFit==='contain'&&a.width>0&&a.height>0};
+    })).toEqual({dimensions:[1491,1055],inside:true,fits:true});
+  }
   const favicon=page.locator('head link[rel="icon"]');
   await expect(favicon).toHaveAttribute('sizes','192x192');
   expect(await favicon.evaluate(async link=>{const image=new Image();image.src=link.href;await image.decode();return [image.naturalWidth,image.naturalHeight]})).toEqual([192,192]);
