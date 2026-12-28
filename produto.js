@@ -3,10 +3,11 @@ import {isShade,variantLabel,variantImage,variantPrompt} from './product-variant
 import { loadInventory, startInventoryUpdates } from './trier-inventory.js';
 import { mountCartChat } from './cart-chat.js?v=20261021-privacy-cart';
 import { stockState, stockMarkup, refreshStockMarkup } from './product-stock.js';
-import { money, unitPrice, sanitizeCart, priceHtml } from './catalog-utils.js';
+import { money, unitPrice, sanitizeCart, priceHtml, cartTotal } from './catalog-utils.js';
 import { productDetailMarkup, productEscape, imageUrl } from './product-detail.js?v=20261008-sem-detalhes-v1';
 import { productThumbnail } from './product-images.js';
 const host=document.querySelector('#product-page-root');
+if(document.querySelector('#year'))document.querySelector('#year').textContent=new Date().getFullYear();
 const params=new URLSearchParams(location.search), id=Number(params.get('id'));
 const msg=s=>{const el=document.querySelector('#product-page-feedback'); if(el)el.textContent=s;};
 const read=(k,def)=>{try{return JSON.parse(localStorage.getItem(k))??def}catch{return def}};
@@ -23,7 +24,10 @@ try {
  host.innerHTML=productDetailMarkup(p);
  const variants=p.variants||[], select=document.querySelector('#product-page-variant');
  let cart=sanitizeCart(read('dv-cart',[]),data.products);
- const chatCart=mountCartChat({getProducts:()=>data.products,getCart:()=>cart,setCart:next=>{cart=next;save('dv-cart',cart);}});
+ const headerCart=document.querySelector('#product-header-cart');
+ const updateHeaderCart=()=>{document.querySelector('#product-cart-count').textContent=cart.reduce((sum,item)=>sum+item.qty,0);document.querySelector('#product-cart-total').textContent=money(cartTotal(cart,data.products));};
+ const chatCart=mountCartChat({getProducts:()=>data.products,getCart:()=>cart,setCart:next=>{cart=next;save('dv-cart',cart);updateHeaderCart();}});
+ headerCart.disabled=false;headerCart.onclick=()=>chatCart.open();updateHeaderCart();
  document.querySelector('.product-page-view-cart').onclick=e=>{e.preventDefault();chatCart.open();};
  document.querySelector('#product-page-root').addEventListener('click',e=>{const b=e.target.closest('[data-stock-size]');if(b&&select&&!b.disabled){select.value=b.dataset.stockSize;select.dispatchEvent(new Event('change'));}});
  startInventoryUpdates(sourceCatalog,next=>{data=next;p=data.products.find(x=>x.id===id);refreshStockMarkup(data.products);document.querySelectorAll('[data-price-id]').forEach(link=>{const related=data.products.find(x=>x.id===Number(link.dataset.priceId));if(related)link.querySelector('span').innerHTML=priceHtml(related);});document.querySelector('#product-page-price').innerHTML=priceHtml(p,select?.value||'');chatCart.refresh();});
@@ -40,7 +44,7 @@ try {
   cart=sanitizeCart(read('dv-cart',[]),data.products);const state=stockState(p,variant);const existing=cart.find(x=>x.id===id&&x.variant===variant);
   if((existing?.qty||0)>=state.limit){msg(state.known?state.label:'Limite de 99 unidades por produto.');return;}
   if(existing){if(existing.qty>=99){msg('Limite de 99 unidades por produto.');return}existing.qty++}else cart.push({id,variant,qty:1});
-  save('dv-cart',cart);msg('Produto adicionado ao pré-pedido!');chatCart.update();chatCart.open({added:true});
+  save('dv-cart',cart);updateHeaderCart();msg('Produto adicionado ao pré-pedido!');chatCart.update();chatCart.open({added:true});
  };
  document.querySelector('#product-page-share').onclick=async()=>{
   try{if(navigator.share)await navigator.share({title:p.name,url:location.href});else if(navigator.clipboard){await navigator.clipboard.writeText(location.href);msg('Link do produto copiado!')}else msg('Copie o endereço desta página para compartilhar.')}catch{}

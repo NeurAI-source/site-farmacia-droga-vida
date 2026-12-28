@@ -7,11 +7,17 @@ import { securityHeaders } from './security-policy.mjs';
 import { forbiddenPath } from './security-check.mjs';
 import { adminPath } from './admin-path.mjs';
 import { buildProductPreviews } from './product-previews.mjs';
+import { renderCategoryPage } from './category-page.mjs';
+import { infoPages, renderInfoPage, renderProductFooter } from './info-page.mjs';
 const root = new URL('../', import.meta.url), dist = new URL('dist/', root);
 const panelPath = adminPath();
 await rm(dist, { recursive: true, force: true }); await mkdir(dist, { recursive: true });
 // Copy only public assets. Never copy the checkout or environment files.
-for (const file of ['index.html','produto.html','produto.js','produto.css','product-detail.js','product-variants.js','product-images.js','photo-credits.js','product-media.js','robots.txt','sitemap.xml','styles.css','premium.css','search-suggestions.css','app.js','analytics.js','campaign-utils.js','campaign-images.js','campaign-viewer.js','campaign-slider.js','campaigns.js','campaigns.css','catalog-utils.js','product-order.js','trier-inventory.js','product-stock.js','cart-chat.js','cart-stock.css','shade-drawer.css','catalog-validation.js','product-identities.js','content-evidence.js','seasonal-snow.css','seasonal-snow.js','assets']) await cp(new URL(file,root),new URL(file,dist),{recursive:true});
+for (const file of ['index.html','category-navigation.js','home-merchandising.js','store-hours.js','category-page.css','produto.html','produto.js','produto.css','product-detail.js','product-variants.js','product-images.js','photo-credits.js','product-media.js','robots.txt','sitemap.xml','styles.css','premium.css','home-redesign.css','seasonal-new-year.css','search-suggestions.css','app.js','analytics.js','campaign-utils.js','campaign-images.js','campaign-viewer.js','campaign-slider.js','campaigns.js','campaigns.css','catalog-utils.js','product-order.js','trier-inventory.js','product-stock.js','cart-chat.js','cart-stock.css','shade-drawer.css','catalog-validation.js','product-identities.js','content-evidence.js','seasonal-snow.css','seasonal-snow.js','assets']) await cp(new URL(file,root),new URL(file,dist),{recursive:true});
+await writeFile(new URL('categoria.html',dist),renderCategoryPage(await readFile(new URL('index.html',root),'utf8')));
+const homeHtml=await readFile(new URL('index.html',root),'utf8');
+for(const page of infoPages)await writeFile(new URL(page,dist),renderInfoPage(homeHtml,page));
+await writeFile(new URL('produto.html',dist),renderProductFooter(await readFile(new URL('produto.html',root),'utf8'),homeHtml));
 const url = process.env.SUPABASE_URL || '', key = process.env.SUPABASE_PUBLISHABLE_KEY || '';
 if (!!url !== !!key) throw Error('Configure both public Supabase values.');
 if (url && !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)) throw Error('Invalid Supabase URL.');
@@ -31,12 +37,11 @@ const mediaPlugin = { name: 'public-product-previews', setup(builder) {
 } };
 // A new entry point must never import an older cached inventory/cart module.
 // Keep each public page's entire application graph at one content-specific URL.
-for (const [entry,page] of [['app.js','index.html'],['produto.js','produto.html']]) {
+for (const [entry,pages] of [['app.js',['index.html','categoria.html',...infoPages]],['produto.js',['produto.html']]]) {
   const result=await build({entryPoints:[fileURLToPath(new URL(entry,root))],bundle:true,format:'esm',platform:'browser',target:['safari15.4'],minify:true,external:['./public-config.js'],plugins:[mediaPlugin],entryNames:entry.replace('.js','-[hash]'),outdir:fileURLToPath(dist),metafile:true});
   const bundle=Object.keys(result.metafile.outputs).find(file=>file.endsWith('.js')).split(/[\\/]/).pop();
-  const source=await readFile(new URL(page,dist),'utf8');
   const pattern=new RegExp(`src="${entry.replace('.','\\.')}\\?[^" ]*"`);
-  await writeFile(new URL(page,dist),source.replace(pattern,`src="${bundle}"`));
+  for(const page of pages){const source=await readFile(new URL(page,dist),'utf8');await writeFile(new URL(page,dist),source.replace(pattern,`src="${bundle}"`));}
 }
 // Publish the entire carousel module graph together under a content-specific URL.
 // An open browser must never combine a new controller with an older slider.

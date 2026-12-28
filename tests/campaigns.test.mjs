@@ -69,12 +69,15 @@ test('additive migration: CRUD, ordering, role checks, conflicts, scheduling, gr
     assert.deepEqual(await db.query('select * from public.catalog_draft'),before,'catalog untouched');
   }finally{await db.close();}
 });
-test('hero uses the approved Christmas photo while preserving the original family asset',async()=>{
+test('hero uses the approved pharmacy photo and New Year decoration while preserving previous seasonal assets',async()=>{
   const digest=value=>createHash('sha256').update(value).digest('hex');
   assert.equal(digest(await readFile(new URL('../assets/family.webp',import.meta.url))),'39063134a612435d9482690d4868ef12f53dbdc348db6e4c6236296a04153e3c');
   assert.equal(digest(await readFile(new URL('../assets/family-christmas.webp',import.meta.url))),'53904ec8e2a757d84af8dfc46837f3276a722ed3f194a98b5c5de222b0a6bf68');
   const hero=(await readFile(new URL('../index.html',import.meta.url),'utf8')).match(/<section class="hero"[\s\S]*?<\/section>/)[0];
-  assert.equal(digest(hero.replace(/\r\n/g,'\n')),'eff8eab315033a0d09542b96ae2e722d18b74e2f38ee10a1ec29d543ca522afe');
+  assert.equal(digest(await readFile(new URL('../assets/pharmacist-hero.jpg',import.meta.url))),'bf476ab3e03a3026ba75fb44b5c74f6c5b7795215ee879179fecf7736c1ef969');
+  assert.match(hero,/src="assets\/pharmacist-hero\.jpg"/);
+  assert.match(hero,/class="new-year-hero-decoration" aria-hidden="true"/);
+  assert.doesNotMatch(hero,/family-christmas|hero-snow/);
 });
 test('supplements are separated by audience and type',async()=>{
   const catalog=JSON.parse(await readFile(new URL('../catalog.json',import.meta.url),'utf8'));
