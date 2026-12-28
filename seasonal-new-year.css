@@ -1,36 +1,27 @@
 /* Réveillon 2027 · warm, festive accents without changing the storefront anatomy. */
 .new-year-band {
-  position: relative;
-  isolation: isolate;
+  display: block;
   overflow: hidden;
-  display: grid;
-  place-items: center;
-  background: #ee0000;
+  background: #ed0000;
   border-bottom: 1px solid #efb94a;
+}
+/* One integrated artwork across the entire band, with no separately tiled edges. */
+.new-year-picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 8 / 1;
+  overflow: hidden;
 }
 .new-year-art {
   display: block;
-  width: auto;
-  height: clamp(138px, 11vw, 166px);
-  max-width: 100%;
-  object-fit: contain;
-  position: relative;
-  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 50%;
 }
-/* Extend only the firework detailing from the supplied artwork to fit wide screens. */
-.new-year-band::before, .new-year-band::after {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(50% - 90px);
-  background: url('assets/logo-new-year-2027.png') left top / auto 650px no-repeat;
-  mask-image: linear-gradient(to right, #000 25%, transparent);
-  pointer-events: none;
-}
-.new-year-band::after {
-  inset: 0 0 0 auto;
-  background-position: right top;
-  mask-image: linear-gradient(to left, #000 25%, transparent);
+@media (max-width: 600px) {
+  .new-year-picture { aspect-ratio: 3 / 1; }
+  .new-year-art { object-fit: contain; object-position: center; }
 }
 .new-year-hero-decoration {
   position: absolute;
@@ -122,8 +113,6 @@
   50% { transform: translateY(11px) rotate(calc(var(--ribbon-turn, 35deg) + 38deg)); opacity: .55; }
 }
 @media (max-width: 720px) {
-  .new-year-art { height: 138px; }
-  .new-year-band::before, .new-year-band::after { background-size: auto 540px; }
   .new-year-burst--hero-top { top: 0; right: -27px; --burst-size: 85px; }
   .new-year-burst--hero-bottom { right: -46px; bottom: -48px; --burst-size: 105px; }
 }
