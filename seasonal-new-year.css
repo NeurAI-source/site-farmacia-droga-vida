@@ -190,15 +190,15 @@
 }
 
 /* Keep the uploaded New Year artwork whole; override the standard logo crop and whitening only on the two designated homepage logos. */
-.home-redesign header .brand.new-year-brand {
+.home-redesign header .brand[data-new-year-brand] {
   height: clamp(88px, 7.5vw, 122px);
 }
-.home-redesign .site-footer .site-footer-columns .footer-brand.new-year-brand {
+.home-redesign .site-footer .site-footer-columns .footer-brand[data-new-year-brand] {
   height: auto;
   aspect-ratio: 1491 / 1055;
 }
-.home-redesign header .brand.new-year-brand img,
-.home-redesign .site-footer .footer-brand.new-year-brand img {
+.home-redesign header .brand[data-new-year-brand] img,
+.home-redesign .site-footer .footer-brand[data-new-year-brand] img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -212,5 +212,5 @@
   mix-blend-mode: normal;
 }
 @media (max-width: 560px) {
-  .home-redesign header .brand.new-year-brand { height: 91px; }
+  .home-redesign header .brand[data-new-year-brand] { height: 91px; }
 }
