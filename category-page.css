@@ -1,0 +1,59 @@
+/* Department pages deliberately use Droga Vida's own warm brand, card geometry and imagery. */
+.category-page{background:#fafafa}
+.home-redesign.category-page header>.nav{display:flex}
+.category-page .nav [aria-current="page"]{color:var(--dark-red);background:#fff6df}
+.category-content{padding:22px 0 44px;min-height:65vh}
+.category-breadcrumb{display:flex;align-items:center;flex-wrap:wrap;gap:10px;color:#666;font-size:13px;margin-bottom:16px}
+.category-breadcrumb a{color:var(--dark-red);font-weight:700}
+.category-breadcrumb a:hover{text-decoration:underline}
+.category-intro{display:flex;align-items:center;position:relative;isolation:isolate;min-height:145px;overflow:hidden;padding:27px 29px;border-radius:15px;background:#fff0b2;color:#810009;gap:10px;margin-bottom:24px}
+.category-intro[data-tone="medicine"]{background:linear-gradient(110deg,#ffdbdf,#fff2e2)}
+.category-intro[data-tone="beauty"]{background:linear-gradient(110deg,#cfe5ff,#e9f4ff)}
+.category-intro[data-tone="baby"]{background:linear-gradient(110deg,#e8e8eb,#faf1e7)}
+.category-intro[data-tone="vitamins"]{background:linear-gradient(110deg,#fff1c4,#ffe1a6)}
+.category-intro[data-tone="health"]{background:linear-gradient(110deg,#edf7ef,#e8f3e9)}
+.category-intro>div{max-width:74%;position:relative;z-index:1}
+.category-intro h1{font-size:clamp(27px,2.75vw,43px);font-weight:800;letter-spacing:-1px;line-height:1.08;margin-bottom:10px;color:#192441}
+.category-intro h1::after{content:"";display:block;width:48px;height:4px;border-radius:2px;background:var(--red);margin-top:10px}
+.category-intro p{color:#353535;font-size:15px}
+.category-intro img{position:absolute;right:5%;bottom:-14%;height:125%;width:auto;object-fit:contain;pointer-events:none;z-index:-1}
+.home-redesign.category-page .category-catalog{display:grid;grid-template-columns:minmax(190px,240px) minmax(0,1fr);gap:22px;padding:0}
+.category-filter-panel{align-self:start;min-width:0;background:#fff;border:1px solid #e4e4e6;border-radius:12px;padding:17px}
+.home-redesign.category-page .category-filter-panel h2{color:#24242a;font-size:18px;letter-spacing:-.3px;margin:0 0 17px}
+.category-filter-panel h3{font-size:14px;font-weight:700;color:#28282b;margin-bottom:7px}
+.home-redesign.category-page .category-filter-panel .subfilters{display:flex;flex-direction:column;align-items:stretch;gap:3px;margin:0 0 16px;padding:0;background:transparent;border:0}
+.category-type-list{display:flex;flex-direction:column;gap:3px;min-width:0}
+.category-filter-panel .subfilters a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 9px;font-size:13px;border-radius:7px;color:#333;overflow-wrap:anywhere;line-height:1.3}
+.category-filter-panel .subfilters a small{font-size:11px;color:#6b6b6b;flex-shrink:0}
+.category-filter-panel .subfilters a[aria-current="page"]{background:#fff0c6;color:var(--dark-red);font-weight:700}
+.category-filter-panel .subfilters a:hover{background:#fff6df;color:var(--dark-red)}
+.category-facets{display:grid;gap:12px;margin:0 0 16px;padding-top:13px;border-top:1px solid #eee}
+.category-facets label{display:grid;gap:6px;font-size:13px;font-weight:700;color:#343434}
+.category-facets select{width:100%;min-width:0;padding:9px 7px;border:1px solid #ddd;border-radius:7px;font-size:13px;background:#fff;color:#222}
+.category-facets .offer-check{display:flex;align-items:center;gap:8px;font-weight:600;min-height:30px}
+.category-facets input{accent-color:var(--red);width:17px;height:17px}
+.category-facets-toggle{display:none}
+@media(max-width:900px){.category-facets-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;font-size:13px;font-weight:700;color:var(--dark-red);border:1px solid #e0e0e0;border-radius:8px;padding:11px;gap:10px;margin:4px 0 12px}.category-facets-toggle span{font-size:19px;line-height:1}.category-facets{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.category-facets.is-open{display:grid}.category-facets .offer-check{grid-column:1/-1}.category-type-list{display:flex;flex-direction:row;gap:7px;overflow-x:auto;max-width:100%;width:100%;padding-bottom:4px;scrollbar-width:thin}.category-filter-panel .subfilters a{white-space:nowrap;flex-shrink:0}}
+.home-redesign.category-page .category-filter-panel .catalog-toolbar{border:0;border-top:1px solid #eee;border-radius:0;padding:14px 0 0;margin:0;display:block}
+.category-filter-panel .favorite-filter{width:100%;justify-content:space-between;border-radius:8px}
+.category-filter-panel #clear-filters{margin-top:13px;min-height:36px}
+.category-results{min-width:0}
+.home-redesign.category-page .catalog-meta{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:0 0 15px;min-height:40px;font-size:14px}
+.category-page .catalog-sort{margin-left:auto;max-width:210px;width:auto;flex:0 0 auto}
+.home-redesign.category-page .product-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+.home-redesign.category-page .product-card{display:flex;flex-direction:column;gap:11px;padding:14px;min-height:325px}
+.home-redesign.category-page .product-card .product-image{height:155px;min-height:155px;justify-content:center}
+.home-redesign.category-page .product-card .product-image img{height:100%;width:100%;max-height:155px;object-fit:contain}
+.home-redesign.category-page .product-card .product-card-body{flex:1;width:100%;gap:5px}
+.home-redesign.category-page .product-card h3{font-size:14px;margin:0;line-height:1.3}
+.home-redesign.category-page .product-card .product-category{display:block;color:#777;font-size:10px;text-transform:none;line-height:1.3;margin:0}
+.home-redesign.category-page .product-card-actions{align-items:stretch;flex-direction:column;gap:7px;margin-top:auto}
+.home-redesign.category-page .product-card .add-button{width:100%;min-height:37px;border-radius:8px}
+.home-redesign.category-page .product-card .favorite{background:#fff;border:1px solid #eee;border-radius:50%;width:32px;height:32px;padding:6px;z-index:2}
+.home-redesign.category-page .product-price strong{font-size:20px}
+.category-results .empty{grid-column:1/-1;background:#fff;border:1px solid #eee;border-radius:12px;min-height:190px;padding:35px 18px}
+.category-page .catalog-disclaimer{margin:18px 0;font-size:12px;line-height:1.5;color:#5b5b5b}
+.category-page .category-filter-panel[hidden]+.category-results{grid-column:1/-1}
+@media(max-width:1250px){.home-redesign.category-page .product-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px){.home-redesign.category-page .category-catalog{grid-template-columns:minmax(0,1fr);gap:15px}.category-filter-panel{padding:14px}.home-redesign.category-page .category-filter-panel h2{margin-bottom:10px}.home-redesign.category-page .category-filter-panel .subfilters{flex-direction:row;flex-wrap:wrap;gap:7px;margin-bottom:12px}.category-filter-panel .subfilters h3{width:100%}.category-filter-panel .subfilters a{border:1px solid #e8e8ed;background:#fafafa;padding:8px 11px}.home-redesign.category-page .category-filter-panel .catalog-toolbar{display:inline-block;border:0;padding:0}.category-filter-panel #clear-filters{margin:0 0 0 12px}.category-intro{min-height:128px;margin-bottom:15px}.home-redesign.category-page .product-card{min-height:300px}}
+@media(max-width:560px){.category-content{padding-top:15px}.category-intro{min-height:118px;padding:19px 15px}.category-intro>div{max-width:75%}.category-intro h1{font-size:26px}.category-intro img{right:-3%;height:105%;bottom:-9%}.category-intro p{font-size:13px}.home-redesign.category-page .product-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.home-redesign.category-page .product-card{min-height:275px;padding:10px 9px;gap:7px}.home-redesign.category-page .product-card .product-image{height:117px;min-height:117px}.home-redesign.category-page .product-card .product-image img{max-height:117px}.home-redesign.category-page .product-card h3{font-size:12px}.home-redesign.category-page .product-card .product-category{font-size:9px}.home-redesign.category-page .product-price strong{font-size:18px}.home-redesign.category-page .catalog-meta{font-size:12px}.category-page .catalog-sort{font-size:12px;max-width:155px}.category-breadcrumb{font-size:12px}}
