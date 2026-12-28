@@ -296,7 +296,7 @@
 .lower-help-contact,.lower-faq { border:1px solid var(--lower-line); border-radius:16px; background:#fff; min-width:0; overflow:hidden; }
 .lower-help-contact { background:#fff6d7; border-color:#eedc99; display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,.85fr); min-height:294px; }
 .lower-help-content { padding:25px 20px 24px 25px; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; min-width:0; }
-.lower-help-icon { background:var(--lower-yellow); color:#a4000c; display:grid; place-items:center; width:44px; height:44px; border-radius:11px; margin-bottom:13px; }
+.lower-help-icon { background:var(--lower-yellow); color:#08783d; display:grid; place-items:center; width:44px; height:44px; border-radius:11px; margin-bottom:13px; }
 .lower-help-icon svg { width:25px; height:25px; }
 .lower-help-contact h3,.lower-faq>h3 { font-size:23px; letter-spacing:-.45px; margin:0 0 9px; line-height:1.2; color:var(--lower-ink); }
 .lower-help-contact p { font-size:14px; line-height:1.55; color:#414952; margin:0 0 18px; }
@@ -327,6 +327,7 @@
 .site-footer-identity p { margin:0; font-size:14px; color:#49525e; }
 .site-footer-columns a.footer-instagram { display:inline-flex; gap:8px; align-items:center; color:#a10010; font-weight:750; }
 .site-footer-columns .footer-instagram svg,.footer-security svg { height:19px; width:19px; stroke:currentColor; fill:none; stroke-width:1.8; flex:none; }
+.site-footer-columns .footer-instagram svg { color:#fff; stroke:#fff; border-radius:5px; background:radial-gradient(circle at 25% 105%,#feda75 0%,#fa7e1e 23%,#d62976 49%,#962fbf 72%,#4f5bd5 100%); }
 .site-footer .site-footer-help a.footer-whatsapp { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:10px 13px; margin-top:6px; background:var(--lower-red); color:white; border-radius:8px; font-weight:750; text-decoration:none; }
 .site-footer .site-footer-help a.footer-whatsapp:hover { background:#b40010; color:white; }
 .footer-whatsapp svg { height:18px; width:18px; flex:none; }
