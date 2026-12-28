@@ -2,7 +2,7 @@
 // Serve only explicitly public source files and assets, never secrets or server/admin files.
 import http from 'node:http';
 import path from 'node:path';
-import {readFile,stat} from 'node:fs/promises';
+import {readFile,open} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {renderCategoryPage} from './category-page.mjs';
 import {infoPages,renderInfoPage,renderProductFooter} from './info-page.mjs';
@@ -27,8 +27,13 @@ http.createServer(async(req,res)=>{
    return res.end(req.method==='HEAD'?undefined:body);
   }
   const file=path.resolve(root,relative);
-  if(!file.startsWith(root+path.sep)||!(await stat(file)).isFile()){res.writeHead(404);return res.end();}
-  const body=await readFile(file);
+   if(!file.startsWith(root+path.sep)){res.writeHead(404);return res.end();}
+   const handle=await open(file,'r');
+   let body;
+   try{
+    if(!(await handle.stat()).isFile()){res.writeHead(404);return res.end();}
+    body=await handle.readFile();
+   }finally{await handle.close();}
   res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
   res.end(req.method==='HEAD'?undefined:body);
  }catch{res.writeHead(404);res.end('Não encontrado');}
