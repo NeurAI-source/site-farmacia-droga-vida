@@ -5,14 +5,15 @@ test('New year greeting preserves the square brand favicon and does not obstruct
   await page.goto('/');
   const art=page.locator('.new-year-band .new-year-art');
   await expect(art).toHaveAttribute('alt',/Feliz 2027!/);
-  await expect(art).toHaveAttribute('src','assets/logo-new-year-2027.png');
+  await expect(art).toHaveAttribute('src','assets/reveillon-2027-desktop.png');
+  const mobile = await page.evaluate(()=>matchMedia('(max-width: 600px)').matches);
   await expect(art).toBeVisible();
-  await expect(art).toHaveCSS('object-fit','contain');
+  await expect(art).toHaveCSS('object-fit',mobile?'contain':'cover');
   expect(await art.evaluate(async img=>{
     await img.decode();
     const a=img.getBoundingClientRect(), b=img.parentElement.getBoundingClientRect();
-    return {dimensions:[img.naturalWidth,img.naturalHeight], inside:a.left>=b.left-1&&a.right<=b.right+1&&a.top>=b.top-1&&a.bottom<=b.bottom+1};
-  })).toEqual({dimensions:[1491,1055],inside:true});
+    return {loaded:img.naturalWidth>0&&img.naturalHeight>0, currentSrc:new URL(img.currentSrc).pathname.split('/').pop(), fills:Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1};
+  })).toEqual({loaded:true,currentSrc:mobile?'reveillon-2027-mobile.png':'reveillon-2027-desktop.png',fills:true});
   await expect(page.locator('header .brand img')).toHaveAttribute('src','assets/logo.png');
   await expect(page.locator('footer .footer-brand img')).toHaveAttribute('src','assets/logo.png');
   await expect(page.locator('[data-new-year-brand]')).toHaveCount(0);
