@@ -19,19 +19,16 @@ const homeHtml=await readFile(new URL('index.html',root),'utf8');
 for(const page of infoPages)await writeFile(new URL(page,dist),renderInfoPage(homeHtml,page));
 await writeFile(new URL('produto.html',dist),renderProductFooter(await readFile(new URL('produto.html',root),'utf8'),homeHtml));
 
-// File-name fingerprints bypass CDN rules that ignore query strings in cache keys.
-const styleNames={};
+// Inline the two storefront-layout styles into the generated public documents.
+// Each publication is self-contained for layout and does not depend on CDN CSS cache.
+const storefrontStyles={};
 for (const name of ['home-redesign','seasonal-new-year']) {
-  const contents=await readFile(new URL(name+'.css',root));
-  const hash=createHash('sha256').update(contents).digest('hex').slice(0,12);
-  styleNames[name]=name+'-'+hash+'.css';
-  await writeFile(new URL(styleNames[name],dist),contents);
+  storefrontStyles[name]=await readFile(new URL(name+'.css',root),'utf8');
 }
 for (const page of ['index.html','categoria.html','produto.html',...infoPages]) {
   const html=await readFile(new URL(page,dist),'utf8');
-  await writeFile(new URL(page,dist),html.replace(/href="(home-redesign|seasonal-new-year)\.css(?:\?[^"]*)?"/g,(_,name)=>'href="'+styleNames[name]+'"'));
+  await writeFile(new URL(page,dist),html.replace(/<link rel="stylesheet" href="(home-redesign|seasonal-new-year)\.css(?:\?[^"]*)?">/g,(_,name)=>'<style data-storefront-style="'+name+'">'+storefrontStyles[name]+'</style>'));
 }
-
 const url = process.env.SUPABASE_URL || '', key = process.env.SUPABASE_PUBLISHABLE_KEY || '';
 if (!!url !== !!key) throw Error('Configure both public Supabase values.');
 if (url && !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)) throw Error('Invalid Supabase URL.');
