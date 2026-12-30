@@ -89,3 +89,8 @@ O build com `CATALOG_RELATIONAL_PREVIEW=1` usa o mesmo painel e editor existente
 - O servidor confirma a prévia privada da Trier, autor, validade, versão, correspondências e IDs; aloca IDs e posições estáveis. Nome, classificação, estoque e preço obedecem às regras existentes. Novos cadastros continuam inativos até foto aprovada.
 - Um commit atômico de até 30 alterações e categorias relacionadas preserva os recibos em `registration_batches`, com recuperação idempotente e histórico por produto. O painel de prévia tem o fluxo de importação real, busca de alvo paginada e confirmação separada.
 - A revisão inteligente global e o agente automático ainda são etapas separadas. Nenhuma consulta externa real à Trier ou escrita em produção foi realizada nos testes.
+
+### Etapa 9 — remarcação e reversão de preços
+- Prévia de até 100 códigos via índice de identidades; retorno DTO leve, preservando distinção entre código principal e apresentação e exigindo código bruto exato.
+- Confirmação por versão, preço anterior, produto/variante e chave idempotente. Alterações agrupadas em um patch por produto. Reversão exige o preço exato do lote original, uma única vez.
+- Histórico `price_batches` e registro por produto permanecem. Publicação automática fica bloqueada na prévia; somente fluxo runtime autorizado pode solicitar snapshot novo. Nenhuma publicação real foi disparada.

@@ -187,3 +187,24 @@ test('registration context is bounded, canonical identity and similar name searc
  await db.exec('set role authenticated');await assert.rejects(()=>call(db,'catalog_relational_registration_context',[[],[]]),/permission denied/);
  }finally{await db.close();}
 });
+
+test('relational price review/reversal uses exact raw identity, groups variants, preserves original data',async()=>{
+ const db=await fixture();try{
+ await db.exec("create table public.price_batches(id uuid primary key,actor_id uuid,actor_label text,created_at timestamptz default now(),before_version bigint,after_version bigint,changes jsonb,request jsonb,auto_publish boolean,publication_id uuid,restores_id uuid unique);grant all on public.price_batches to service_role;");
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230162800_catalog_relational_prices.sql',import.meta.url),'utf8'));
+ await call(db,'catalog_relational_seal',['draft',1551]);await db.exec('set role service_role');
+ const ctx=await call(db,'catalog_relational_price_context',[['999999','3','0003']]);assert.deepEqual(ctx.products.map(p=>p.id),[1,3]);assert.ok(!('content' in ctx.products[0]));
+ const id=crypto.randomUUID(),inputs=[{code:'999999',productId:1,variantId:1000001,previousCents:products[0].priceCents,priceCents:555},{code:'3',productId:3,variantId:null,previousCents:products[2].priceCents,priceCents:666}];
+ const args=[actor,id,1551,inputs,false,null,'editor@example.test'];
+ const r=await call(db,'catalog_relational_price_batch',args);assert.equal(r.after_version,1553);assert.equal(r.changes.length,2);assert.deepEqual(await call(db,'catalog_relational_price_batch',args),r);
+ assert.equal((await call(db,'catalog_relational_detail',['draft',1])).produto.variants[0].priceCents,555);
+ assert.equal((await call(db,'catalog_relational_detail',['draft',3])).produto.content.description,products[2].content.description);
+ const invalid=inputs.map(x=>({...x,previousCents:x.priceCents,priceCents:x.previousCents}));invalid[1].code='0003';
+ await assert.rejects(()=>call(db,'catalog_relational_price_batch',[actor,crypto.randomUUID(),1553,invalid,false,id,null]),/Código/i);
+ invalid[1].code='3';
+ const restored=await call(db,'catalog_relational_price_batch',[actor,crypto.randomUUID(),1553,invalid,false,id,null]);assert.equal(restored.after_version,1555);
+ assert.equal((await call(db,'catalog_relational_detail',['draft',3])).produto.priceCents,products[2].priceCents);
+ await assert.rejects(()=>call(db,'catalog_relational_price_batch',[actor,crypto.randomUUID(),1555,inputs,true,null,null]),/administradores/i);
+ assert.deepEqual((await db.query('select catalog from public.catalog_draft')).rows[0].catalog,draft);
+ }finally{await db.close();}
+});

@@ -1,5 +1,5 @@
 // Staging-only routes. Called only after verifiedSession + team membership + quota.
-export const relationalCatalogActions=['relational-catalog-meta','relational-catalog-batch','relational-catalog-page','relational-catalog-detail','relational-catalog-write'];
+export const relationalCatalogActions=['relational-catalog-meta','relational-catalog-batch','relational-catalog-page','relational-catalog-detail','relational-catalog-write','relational-price-context','relational-price-batch'];
 const id=x=>Number.isSafeInteger(x)&&x>=0;
 const requestId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const sorts=new Set(['name','brand','category','price','price_desc','createdAt','updatedAt']);
@@ -7,13 +7,22 @@ async function rpc(db,name,params){
  const {data,error}=await db.rpc(name,params);
  if(error){
    const msg=typeof error.message==='string'?error.message:'';
-   if(/^(Conflito:|Produto inválido|Identificador repetido|Identificador de requisição já utilizado|EAN de variante inválido|Preço anterior inválido|Prepare e sele a cópia|Identificador de lote já utilizado|Produto repetido no lote|Configuração inválida|Há produtos em uma categoria)/i.test(msg))throw Error(msg);
+   if(/^(Conflito:|Produto inválido|Identificador repetido|Identificador de requisição já utilizado|EAN de variante inválido|Preço anterior inválido|Prepare e sele a cópia|Identificador de lote já utilizado|Produto repetido no lote|Configuração inválida|Há produtos em uma categoria|Código inexistente|Código inválido|Preço alterado|O produto ou apresentação mudou|O preço mudou|Restauração inválida|O catálogo mudou)/i.test(msg))throw Error(msg);
    throw Error('Não foi possível concluir a operação no catálogo relacional.');
  }
  return data;
 }
 export async function relationalCatalogAction({body,db,user,role}){
  if(!user?.id||!['admin','owner','manager','editor'].includes(role))throw Error('Usuário não autorizado.');
+ if(body.action==='relational-price-context'){
+  if(!Array.isArray(body.codes)||body.codes.length>100||body.codes.some(c=>typeof c!=='string'||!/^[A-Z0-9._/-]{1,40}$/i.test(c)))throw Error('Códigos inválidos.');
+  return rpc(db,'catalog_relational_price_context',{p_codes:body.codes});
+ }
+ if(body.action==='relational-price-batch'){
+  if(!requestId(body.batchId)||!Number.isSafeInteger(body.version)||!Array.isArray(body.rows)||body.rows.length<1||body.rows.length>100||body.autoPublish===true||(body.restoresId!=null&&!requestId(body.restoresId)))throw Error('Lote inválido ou publicação desativada na cópia isolada.');
+  const batch=await rpc(db,'catalog_relational_price_batch',{p_actor:user.id,p_batch:body.batchId,p_version:body.version,p_changes:body.rows,p_auto:false,p_restores:body.restoresId||null,p_email:user.email||null});
+  return {batch};
+ }
  if(body.action==='relational-catalog-meta')return rpc(db,'catalog_relational_admin_meta',{});
  if(body.action==='relational-catalog-page'){
    const {offset=0,limit=50,search='',category=null,active=null,sort='name',offers=false}=body;

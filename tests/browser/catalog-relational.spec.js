@@ -20,6 +20,9 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
    else if(url.pathname.endsWith('/admin-api')){
      const b=r.request().postDataJSON();calls.push(b);
      if(b.action==='relational-catalog-meta')data={sealed:true,version:1551,metadata:{categories:original.categories},total:products.length,active:products.length,offers:0,category_counts:{},recent:products.slice(0,5).map(row)};
+     else if(b.action==='price-history')data={batches:[]};
+     else if(b.action==='relational-price-context')data={version:1551,products:products.filter(p=>b.codes.includes(p.shortCode))};
+     else if(b.action==='relational-price-batch'){const p=products.find(p=>p.id===b.rows[0].productId);p.priceCents=b.rows[0].priceCents;data={batch:{changes:b.rows,publication_id:null}};}
      else if(b.action==='relational-registration-context')data={version:1551,categories:original.categories,brands:['Dove'],products:[]};
      else if(b.action==='relational-registration-commit')data={version:1555,completed:true,report:[{status:'created',productId:125}]};
      else if(b.action==='relational-catalog-page'){const p=products.filter(p=>p.name.toLowerCase().includes(b.search.toLowerCase()));data={total:p.length,rows:p.slice(b.offset,b.offset+b.limit).map(row)};}
@@ -81,5 +84,14 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  await expect(page.locator('[data-import-status]')).toContainText('1 itens salvos');
  const imp=calls.find(c=>c.action==='relational-registration-commit');expect(imp.choices.length).toBe(1);expect(imp.previewId).toBe('fixture');expect(imp.products).toBeUndefined();
  expect(calls.filter(c=>c.action==='relational-registration-context').every(c=>c.rows.length<=30)).toBe(true);
+ await page.getByRole('button',{name:'Abrir assistente Neur.AI'}).click();
+ await page.locator('#neur-input').fill('3 12,34');
+ await page.getByRole('button',{name:'Analisar lote',exact:true}).click();
+ await expect(page.locator('[data-preview]')).toContainText('Produto 003');
+ await expect(page.locator('[data-auto]')).toBeDisabled();
+ await page.getByRole('button',{name:'Confirmar remarcação',exact:true}).click();
+ await expect(page.locator('[data-message]')).toContainText('Alterações salvas');
+ const price=calls.find(c=>c.action==='relational-price-batch');expect(price.rows.length).toBe(1);expect(price.rows[0].priceCents).toBe(1234);expect(price.autoPublish).toBe(false);
+ expect(calls.some(c=>c.action==='publication-status')).toBe(false);
  expect(legacy).toEqual([]);
 });

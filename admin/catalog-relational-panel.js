@@ -6,6 +6,7 @@ import {createCatalogClient,debounceCatalogSearch} from './catalog-relational-cl
 import {mountShadeEditor} from './shade-editor.js';
 import {mergeEditedVariant,canonicalCode} from '../product-identities.js';
 import {validateCatalog} from '../catalog-validation.js';
+import {mountNeurAI} from './neurai.js';
 import {mountRegistration} from './registration.js';
 import {money} from '../catalog-utils.js';
 import {productDetailMarkup} from '../product-detail.js';
@@ -191,6 +192,11 @@ $('#save-product-page-mode').onclick=async()=>{
 };
 document.addEventListener('click',e=>{const nav=e.target.closest('[data-view]');if(nav)setView(nav.dataset.view);const item=e.target.closest('[data-edit]');if(item)edit(Number(item.dataset.edit));const cat=e.target.closest('[data-category]');if(cat){$('#category-filter').value=cat.dataset.category;setView('products');}});
 if(await authorize()){
+ const neur=mountNeurAI({getCatalog:()=>meta?{...meta.metadata,products:[]}:null,getVersion:()=>meta?.version,reloadCatalog:reloadMeta,
+  action:(action,body)=>adminAction(action==='price-batch'?'relational-price-batch':action,body),
+  onSaved:()=>{if(['products','offers'].includes(view))loadPage(page);},onEdit:edit,onOrganize:()=>setView('categories'),
+  relational:{context:codes=>adminAction('relational-price-context',{codes})}});
+ neur.enable(membership);
  if(['admin','owner'].includes(membership.role)){
   safeViews.add('registration');
   registration=mountRegistration({getCatalog:()=>({...meta.metadata,products:[]}),getVersion:()=>meta.version,
