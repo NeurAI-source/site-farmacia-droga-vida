@@ -83,9 +83,11 @@ begin
        where p.scope=$1 and ($1<>''published'' or p.ativo) and ($2 is null or p.categoria=$2)
          and ($3 is null or p.ativo=$3)
          and (not $8 or coalesce(p.atributos->>''badge'','''')<>'''' or p.atributos->>''featured''=''true'' or coalesce((p.atributos->>''oldPriceCents'')::bigint,0)>p.preco_centavos)
-         and ($4='''' or public.catalog_relational_normalize(p.search_text || '' '' || p.id::text) like $5
-           or exists(select 1 from public.catalog_relational_identities i
-             where i.scope=p.scope and i.product_id=p.id and (i.value ilike $5 or (i.kind=''code'' and $4~''^[0-9]+$'' and i.value=coalesce(nullif(ltrim($4,''0''),''''),''0'')))))
+         and ($4='''' or p.id in (
+           select q.id from public.produtos q where q.scope=$1
+             and public.catalog_relational_normalize(q.search_text || '' '' || q.id::text) like $5
+           union select i.product_id from public.catalog_relational_identities i
+             where i.scope=$1 and (i.value ilike $5 or (i.kind=''code'' and $4~''^[0-9]+$'' and i.value=coalesce(nullif(ltrim($4,''0''),''''),''0'')))))
      ), page as (select * from matched order by %s offset $6 limit $7)
      select jsonb_build_object(''total'',(select count(*) from matched),''rows'',
        coalesce((select jsonb_agg(to_jsonb(page) order by %s) from page),''[]''::jsonb))',ordering,ordering)

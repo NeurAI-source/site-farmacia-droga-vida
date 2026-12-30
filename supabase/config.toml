@@ -10,3 +10,6 @@ verify_jwt = false
 [functions.campaign-api]
 verify_jwt = false
 # Public GET is read-only. All POST actions validate Auth.getUser and active membership.
+[functions.catalog-api]
+verify_jwt = false
+# Read-only public API, disabled unless the staging flag is explicitly enabled.

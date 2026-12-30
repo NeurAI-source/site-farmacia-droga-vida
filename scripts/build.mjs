@@ -69,7 +69,7 @@ const adminFile=Object.keys(adminBundle.metafile.outputs).find(file=>file.endsWi
 const adminHtml=(await readFile(new URL('admin/index.html',root),'utf8')).replace(/src="admin\.js\?[^\"]*"/,`src="${adminFile}"`);
 await writeFile(new URL('index.html',panelDirectory),adminHtml);
 await build({ stdin: { contents: "export { createClient } from '@supabase/supabase-js'", resolveDir: fileURLToPath(root) }, bundle:true,format:'esm',platform:'browser',minify:true,outfile:fileURLToPath(new URL('vendor/supabase.js',dist)) });
-await writeFile(new URL('catalog.json', dist), JSON.stringify(catalog));
+if(process.env.CATALOG_RELATIONAL_PREVIEW!=='1')await writeFile(new URL('catalog.json', dist), JSON.stringify(catalog));
 await writeFile(new URL('.nojekyll', dist), '');
 await writeFile(new URL('404.html', dist), '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Página não encontrada | Droga Vida Popular</title><body><main><h1>Página não encontrada</h1><p>Este endereço não está disponível.</p><a href="/">Voltar para a Droga Vida Popular</a></main></body></html>');
 console.log(`Site pronto em dist/. Integração: ${url ? 'configurada' : 'aguardando Supabase'}.`);
