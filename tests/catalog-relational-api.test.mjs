@@ -267,3 +267,40 @@ test('review pages return only selected products and store-2 cache; history deta
  const detail=await call(db,'catalog_relational_registration_history_detail',[hist.rows[0].id]);assert.equal(detail.after_product.name,'Revisto');assert.equal(detail.before_product.imageUrl,products[0].imageUrl);
  }finally{await db.close();}
 });
+
+test('only SQL owner can reset a stale unsealed staging copy; exact row verification detects field mismatch',async()=>{
+ const db=await fixture();try{
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230164500_catalog_relational_migration_safety.sql',import.meta.url),'utf8'));
+ assert.equal(await call(db,'catalog_relational_verify',['draft',1551]),true);
+ await db.exec("update public.produtos set nome='Divergente' where scope='draft' and id=1");
+ assert.equal(await call(db,'catalog_relational_verify',['draft',1551]),false);
+ await db.exec("update public.catalog_draft set version=1552");
+ await db.exec('set role service_role');await assert.rejects(()=>call(db,'catalog_relational_reset_staging',['draft',1551,1552]),/permission denied/);
+ await db.exec('reset role');assert.equal(await call(db,'catalog_relational_reset_staging',['draft',1551,1552]),80);
+ assert.equal((await db.query("select count(*) n from public.produtos where scope='draft'")).rows[0].n,0);
+ assert.equal((await db.query('select version from public.catalog_draft')).rows[0].version,1552);
+ await call(db,'catalog_relational_backfill',['draft',1552,0,100]);assert.equal(await call(db,'catalog_relational_verify',['draft',1552]),true);
+ await call(db,'catalog_relational_seal',['draft',1552]);await db.exec('update public.catalog_draft set version=1553');
+ await assert.rejects(()=>call(db,'catalog_relational_reset_staging',['draft',1552,1553]),/selad/i);
+ }finally{await db.close();}
+});
+
+test('all additive migrations coexist and isolated runtime activation retains draft/published separation',async()=>{
+ const db=await fixture();try{
+ await db.exec("create table public.registration_batches(id uuid primary key,actor_id uuid,request jsonb,version bigint,report jsonb);grant select,insert on public.registration_batches to service_role;create table public.price_batches(id uuid primary key,actor_id uuid,actor_label text,created_at timestamptz default now(),before_version bigint,after_version bigint,changes jsonb,request jsonb,auto_publish boolean,publication_id uuid,restores_id uuid unique);grant all on public.price_batches to service_role;");
+ for(const file of ['20261230162500_catalog_relational_registration.sql','20261230162800_catalog_relational_prices.sql','20261230163100_catalog_relational_photos.sql','20261230163300_catalog_relational_history_export.sql','20261230163600_catalog_relational_categories.sql','20261230163800_catalog_relational_review.sql','20261230164500_catalog_relational_migration_safety.sql'])await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
+ await call(db,'catalog_relational_activate',[1551,1548]);assert.equal(await call(db,'catalog_relational_runtime_active',[]),true);
+ await db.exec('set role service_role');
+ const before=await call(db,'catalog_relational_public_detail',[3,'2']);
+ const detail=await call(db,'catalog_relational_detail',['draft',3]);await call(db,'catalog_relational_write',[actor,'update',3,detail.revision,{...detail.produto,name:'Alterado em staging'},crypto.randomUUID()]);
+ assert.deepEqual(await call(db,'catalog_relational_public_detail',[3,'2']),before);
+ const exp=await call(db,'catalog_relational_export_page',[1552,0,50]);assert.equal(exp.total,80);assert.equal(exp.rows.find(p=>p.id===3).name,'Alterado em staging');
+ await assert.rejects(()=>db.exec("update public.catalog_draft set catalog=catalog"),/legado bloqueado|permission denied/i);
+ // Large individual products still produce snapshot pages under the byte bound.
+ for(let id=1;id<=6;id++){const row=await call(db,'catalog_relational_detail',['draft',id]);await call(db,'catalog_relational_write',[actor,'update',id,row.revision,{...row.produto,largeTestField:'x'.repeat(220000)},crypto.randomUUID()]);}
+ const snap=await call(db,'catalog_request_relational_publication',['33333333-3333-4333-8333-333333333333',1558]);
+ await call(db,'catalog_dispatch_claim',[false]);await call(db,'catalog_publication_start',[snap,'12345']);
+ const first=await call(db,'catalog_relational_snapshot_page',[snap,'12345',0,100]);assert.ok(first.byteLimited);assert.ok(first.rows.length<6);assert.ok(Buffer.byteLength(JSON.stringify(first))<1400000);
+ const next=await call(db,'catalog_relational_snapshot_page',[snap,'12345',first.nextOffset,100]);assert.equal(next.rows[0].position,first.nextOffset);
+ }finally{await db.close();}
+});

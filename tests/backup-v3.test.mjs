@@ -146,3 +146,28 @@ test('relational backup refuses inconsistent revision across the export',async t
  await assert.rejects(()=>backup.createBackupV3(options(dir,state,'bad',{relational:true})),/RELATIONAL_CATALOG_CHANGED_DURING_EXPORT/);
  assert.ok(!(await readdir(dir)).includes('bad'));
 });
+
+test('storage insertion before second offset page retries enumeration and restores every object exactly once',async t=>{
+ const dir=await setup(t),state=fixture(2),original=state.fetcher;
+ const entries=Array.from({length:1000},(_,i)=>({id:'id'+i,name:'b'+String(i).padStart(4,'0')+'.png',updated_at:state.revision,metadata:{size:1,mimetype:'image/png'}}));
+ let inserted=false,listCalls=0;
+ state.fetcher=async(url,opts)=>{
+  if(url.pathname.endsWith('/storage/v1/object/list/product-images')){
+   const {offset,limit}=JSON.parse(opts.body);listCalls++;
+   if(offset===1000&&!inserted){inserted=true;entries.unshift({id:'new',name:'a0000.png',updated_at:state.revision,metadata:{size:1,mimetype:'image/png'}});}
+   return Response.json(entries.slice(offset,offset+limit));
+  }
+  if(url.pathname.startsWith('/storage/v1/object/authenticated/product-images/'))return new Response('x');
+  return original(url,opts);
+ };
+ const summary=await backup.createBackupV3(options(dir,state,'archive'));assert.equal(summary.media,1002);assert.ok(listCalls>7);
+ await backup.restoreBackupV3({archiveDir:join(dir,'archive'),outputDir:join(dir,'restored'),privateKey:keys.privateKey});
+ assert.equal((await readdir(join(dir,'restored','storage','product-images'))).length,1001);
+ assert.equal(await readFile(join(dir,'restored','storage','product-images','a0000.png'),'utf8'),'x');
+});
+test('storage changes after listing/download fail closed without complete manifest',async t=>{
+ const dir=await setup(t),state=fixture(3),original=state.fetcher;
+ state.fetcher=async(url,opts)=>{if(url.pathname.includes('/storage/v1/object/authenticated/'))state.revision='2026-12-30T00:00:00Z';return original(url,opts);};
+ await assert.rejects(backup.createBackupV3(options(dir,state,'changed')),/STORAGE_CHANGED_DURING_EXPORT/);
+ assert.ok(!(await readdir(dir)).includes('changed'));
+});

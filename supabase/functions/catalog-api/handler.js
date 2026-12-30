@@ -8,7 +8,8 @@ export function createPublicCatalogHandler(db,env){return async req=>{
  if(origin&&!allowed)return response({error:'Origem não autorizada.'},403);
  if(req.method==='OPTIONS')return response({},200);
  if(req.method!=='GET')return response({error:'Método não permitido.'},405);
- if(env('CATALOG_RELATIONAL_PUBLIC_STAGING_ENABLED')!=='true'||!env('TRIER_STORE_ID'))return response({error:'Catálogo relacional ainda não ativado.'},503);
+ const runtime=env('CATALOG_RELATIONAL_RUNTIME_ENABLED')==='true';
+ if((!runtime&&env('CATALOG_RELATIONAL_PUBLIC_STAGING_ENABLED')!=='true')||!env('TRIER_STORE_ID'))return response({error:'Catálogo relacional ainda não ativado.'},503);
  const q=new URL(req.url).searchParams,action=q.get('action');
  const rpc=async(name,args)=>{
    const {data,error}=await db.rpc(name,args);
@@ -16,6 +17,7 @@ export function createPublicCatalogHandler(db,env){return async req=>{
    return data;
  };
  try{
+   if(runtime&&await rpc('catalog_relational_runtime_active',{})!==true)return response({error:'Catálogo relacional ainda não ativado.'},503);
    if(action==='meta'){const data=await rpc('catalog_relational_public_meta',{});return data?response(data):response({error:'Catálogo indisponível.'},503);}
    if(action==='detail'){const id=integer(q.get('id'));if(id===null)return response({error:'Produto inválido.'},400);const data=await rpc('catalog_relational_public_detail',{p_id:id,p_store:env('TRIER_STORE_ID')});return data?response(data):response({error:'Produto não encontrado.'},404);}
    if(action!=='page')return response({error:'Ação inválida.'},400);

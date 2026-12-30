@@ -8,7 +8,7 @@ const candidate=r=>({name:String(r.name||'').slice(0,240),shortCode:String(r.sho
 const context=async(db,rows,targetIds)=>check(await db.rpc('catalog_relational_registration_context',{p_candidates:rows.map(candidate),p_target_ids:targetIds}));
 const summary=p=>({id:p.id,name:p.name,brand:p.brand,shortCode:p.shortCode,ean:p.ean,trier:{id:p.trier?.id},priceCents:p.priceCents,variants:(p.variants||[]).map(v=>({id:v.id,size:v.size,shortCode:v.shortCode,ean:v.ean,trier:{id:v.trier?.id}}))});
 export async function relationalRegistrationAction({body,db,user,role}){
- if(!['admin','owner'].includes(role))throw Error('Somente administradores podem importar produtos.');
+ if(!['admin','owner'].includes(role)&&(body.action!=='relational-registration-context'||!['editor','manager'].includes(role)))throw Error('Somente administradores podem importar produtos.');
  if(body.action==='relational-registration-review'){
   const offset=body.offset??0,limit=body.limit??10;
   if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>20)throw Error('Página inválida.');

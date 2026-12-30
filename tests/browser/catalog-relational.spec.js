@@ -151,3 +151,27 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  expect(calls.filter(c=>c.action==='relational-registration-review').every(c=>c.limit===10)).toBe(true);
  expect(legacy).toEqual([]);
 });
+
+test('runtime build retains official publish control only after runtime configuration',async({page})=>{
+ const actor='11111111-1111-4111-8111-111111111111',user={id:actor,email:'admin@example.test',role:'authenticated',aud:'authenticated'};
+ const token='e30.'+Buffer.from(JSON.stringify({sub:actor,role:'authenticated',aal:'aal2',exp:4102444800})).toString('base64url')+'.test';
+ const calls=[];
+ await page.route('**/public-config.js',r=>r.fulfill({contentType:'text/javascript',body:'export const config={url:"https://relational-test.supabase.co",key:"sb_publishable_test",relationalPreview:true,relationalRuntime:true};'}));
+ await page.addInitScript(({user,token})=>localStorage.setItem('sb-relational-test-auth-token',JSON.stringify({access_token:token,refresh_token:'test',expires_at:4102444800,token_type:'bearer',user})),{user,token});
+ await page.route('https://relational-test.supabase.co/**',r=>{
+  const url=new URL(r.request().url());let data=[];
+  if(url.pathname.endsWith('/user'))data=user;
+  else if(url.pathname.includes('/team_members'))data={role:'admin',active:true};
+  else if(url.pathname.endsWith('/admin-api')){
+   const b=r.request().postDataJSON();calls.push(b);data={};
+   if(b.action==='relational-catalog-meta')data={sealed:true,version:1551,metadata:{categories:original.categories},total:123,active:120,offers:3,category_counts:{},recent:[]};
+   else if(b.action==='publish')data={id:'fixture',notice:'Publicação solicitada.'};
+   else if(b.action==='publication-history')data={items:[],hasMore:false};
+  }
+  return r.fulfill({json:data});
+ });
+ await page.goto('/admin/');await expect(page.locator('#nav-count')).toHaveText('123');
+ await expect(page.locator('#publish')).toBeVisible();await expect(page.locator('[data-view="campaigns"]')).toBeVisible();
+ await page.locator('#publish').click();await expect(page.locator('#publications-view')).toBeVisible();
+ expect(calls.find(b=>b.action==='publish')).toEqual({action:'publish',version:1551});
+});

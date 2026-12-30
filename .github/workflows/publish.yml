@@ -53,7 +53,7 @@ jobs:
         if: steps.snapshot.outputs.skip != 'true'
         env:
           CATALOG_FILE: published-catalog.json
-          CATALOG_RELATIONAL_PREVIEW: ${{ steps.snapshot.outputs.relational == 'true' && '1' || '0' }}
+          CATALOG_RELATIONAL_RUNTIME: ${{ steps.snapshot.outputs.relational == 'true' && '1' || '0' }}
           ADMIN_PANEL_PATH: ${{ secrets.ADMIN_PANEL_PATH }}
           REQUIRE_PRIVATE_ADMIN_PATH: '1'
       - uses: actions/configure-pages@v5

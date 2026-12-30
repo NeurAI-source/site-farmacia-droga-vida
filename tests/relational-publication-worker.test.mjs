@@ -14,3 +14,7 @@ test('worker refuses a missing, duplicate or version-changing snapshot part',asy
  await assert.rejects(()=>fetchRelationalSnapshot({marker,publicationId:'11111111-1111-4111-8111-111111111111',rpc:async(_,p)=>{const result=make(p);if(p.p_offset===100)result.rows[0]={...result.rows[0],id:1,product:products[0]};return result;}}),/duplicado|inválido/i);
  await assert.rejects(()=>fetchRelationalSnapshot({marker,publicationId:'11111111-1111-4111-8111-111111111111',rpc:async(_,p)=>{const result=make(p);if(p.p_offset===100)result.revision++;return result;}}),/versão/i);
 });
+test('worker accepts contiguous byte-limited snapshot pages, never skips rows',async()=>{
+ const calls=[];const restored=await fetchRelationalSnapshot({marker,publicationId:'11111111-1111-4111-8111-111111111111',rpc:async(_,p)=>{calls.push(p.p_offset);const rows=products.slice(p.p_offset,p.p_offset+25).map((product,i)=>({id:product.id,position:p.p_offset+i,product}));return {revision:1551,total:products.length,rows,nextOffset:p.p_offset+rows.length,byteLimited:rows.length<Math.min(100,products.length-p.p_offset)};}});
+ assert.deepEqual(restored.products,products);assert.deepEqual(calls,[0,25,50,75,100,125,150,175,200,225]);
+});

@@ -215,34 +215,60 @@ export async function createBackupV3({url,serviceKey,publicKey,outputDir,cacheDi
       manifest.tables[table]=total;
       progress('Table completed: '+table+' rows='+total);
     }
-    for(const bucket of BUCKETS){
-      progress('Exporting image bucket: '+bucket);
-      const folders=[''],seen=new Set(),paths=new Set();
+    async function enumerateStorage(bucket) {
+      const folders=[''],seen=new Set(),paths=new Set(),files=[];
       while(folders.length){
-        const prefix=folders.shift();if(seen.has(prefix))throw Error('DUPLICATE_STORAGE_FOLDER');seen.add(prefix);
+        const prefix=folders.shift();if(seen.has(prefix))throw Error('STORAGE_LIST_CHANGED_DURING_ENUMERATION');seen.add(prefix);
         for(let offset=0;;){
           const page=rowPage(await request('/storage/v1/object/list/'+bucket,null,{method:'POST',body:JSON.stringify({prefix,limit:PAGE,offset,sortBy:{column:'name',order:'asc'}})}));
           if(!page.length)break;
           for(const entry of page){
             if(typeof entry.name!=='string'||entry.name.includes('/'))throw Error('INVALID_STORAGE_ENTRY');
             const path=prefix?prefix+'/'+entry.name:entry.name;
-            if(!safePath(path)||paths.has(path))throw Error('INVALID_STORAGE_PATH');paths.add(path);
+            if(!safePath(path))throw Error('INVALID_STORAGE_PATH');
+            // Offset pagination can repeat an entry when a new object sorts
+            // before a previously read page. Restart, never silently dedupe.
+            if(paths.has(path))throw Error('STORAGE_LIST_CHANGED_DURING_ENUMERATION');
+            paths.add(path);
             if(!entry.id){folders.push(path);continue;}
-            const size=entry.metadata?.size,versioned=typeof entry.id==='string'&&typeof entry.updated_at==='string'&&Number.isFinite(Date.parse(entry.updated_at))&&safeCount(size)&&size<=MAX_BYTES;
-            const id=identity('media',bucket,path,entry.id,entry.updated_at,entry.created_at,entry.metadata);
-            const contentType=typeof entry.metadata?.mimetype==='string'?entry.metadata.mimetype:'application/octet-stream';
-            const cached=versioned&&!full?await cache.get(id,size):null;
-            if(cached)await add({type:'media',bucket,path,bytes:size,contentType},null,id,cached,size);
-            else{
-              const bytes=await request('/storage/v1/object/authenticated/'+bucket+'/'+path.split('/').map(encodeURIComponent).join('/'));
-              if(versioned&&bytes.length!==size)throw Error('STORAGE_CHANGED_DURING_EXPORT');
-              await add({type:'media',bucket,path,bytes:bytes.length,contentType},bytes,id,null,bytes.length,versioned);
-            }
-            manifest.media++;
+            files.push({path,entry});
           }
           offset+=page.length;
         }
       }
+      return files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+    }
+    const signature=files=>hash(json(files.map(({path,entry:e})=>[path,e.id,e.updated_at,e.created_at,e.metadata])));
+    const stableStorage=async bucket=>{
+      for(let attempt=0;attempt<4;attempt++){
+        try{
+          const list=await enumerateStorage(bucket),confirmation=await enumerateStorage(bucket);
+          if(signature(list)===signature(confirmation))return confirmation;
+        }catch(e){if(e.message!=='STORAGE_LIST_CHANGED_DURING_ENUMERATION')throw e;}
+        progress('Storage listing changed; retrying bucket: '+bucket);
+      }
+      throw Error('STORAGE_CHANGED_DURING_EXPORT');
+    };
+    for(const bucket of BUCKETS){
+      progress('Exporting image bucket: '+bucket);
+      const files=await stableStorage(bucket),before=signature(files);
+      for(const {path,entry} of files){
+        const size=entry.metadata?.size,versioned=typeof entry.id==='string'&&typeof entry.updated_at==='string'&&Number.isFinite(Date.parse(entry.updated_at))&&safeCount(size)&&size<=MAX_BYTES;
+        const id=identity('media',bucket,path,entry.id,entry.updated_at,entry.created_at,entry.metadata);
+        const contentType=typeof entry.metadata?.mimetype==='string'?entry.metadata.mimetype:'application/octet-stream';
+        const cached=versioned&&!full?await cache.get(id,size):null;
+        if(cached)await add({type:'media',bucket,path,bytes:size,contentType},null,id,cached,size);
+        else{
+          const bytes=await request('/storage/v1/object/authenticated/'+bucket+'/'+path.split('/').map(encodeURIComponent).join('/'));
+          if(versioned&&bytes.length!==size)throw Error('STORAGE_CHANGED_DURING_EXPORT');
+          await add({type:'media',bucket,path,bytes:bytes.length,contentType},bytes,id,null,bytes.length,versioned);
+        }
+        manifest.media++;
+      }
+      // Also detect deletion or same-length overwrite while data was collected.
+      // This is a consistency fence, not a storage-side transactional snapshot.
+      let after;try{after=await enumerateStorage(bucket);}catch(e){if(e.message==='STORAGE_LIST_CHANGED_DURING_ENUMERATION')throw Error('STORAGE_CHANGED_DURING_EXPORT');throw e;}
+      if(signature(after)!==before)throw Error('STORAGE_CHANGED_DURING_EXPORT');
     }
     if(relational&&await fence()!==initialFence)throw Error('RELATIONAL_CATALOG_CHANGED_DURING_EXPORT');
     const manifestBytes=json(manifest);checkCredentials(manifestBytes,serviceKey);

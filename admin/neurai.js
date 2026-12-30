@@ -40,7 +40,7 @@ export function mountNeurAI({ getCatalog, getVersion, reloadCatalog, action, onS
     } catch(e) { $('[data-history-message]').textContent=e.message; }
   }
   async function poll() {
-    if(relational){if(dialog.open&&!busy)await loadHistory();return;}
+    if(relational&&!relational.runtime){if(dialog.open&&!busy)await loadHistory();return;}
     if (polling||busy||!dialog.open||document.hidden) return; polling=true;
     try { const result=await action('publication-status',tracked?{id:tracked}:{}); if(result.publication) $('[data-publication]').textContent=labels[result.publication.status]+'.'; await loadHistory(); } catch { $('[data-history-message]').textContent='Sem conexão para consultar o andamento. Os registros salvos foram preservados.'; } finally { polling=false; }
   }
@@ -80,5 +80,5 @@ export function mountNeurAI({ getCatalog, getVersion, reloadCatalog, action, onS
     } catch(e){reset();message.textContent=e.message;}finally{lock(false);}
   });
   setInterval(poll,10000);
-  return { enable(member) {canPublish=!relational&&member.role==='admin';key=`neurai:auto:${member.userId}`;recoveryKey=`neurai:pending:${relational?'relational:':''}${member.userId}`;automatic.checked=canPublish&&storage.get(key)==='true';automatic.disabled=!canPublish;$('[data-permission]').textContent=canPublish?'Preferência salva neste navegador para sua conta. Só publica após sua confirmação.':'Seu perfil pode salvar preços. A publicação é restrita aos administradores.';try{pending=JSON.parse(storage.get(recoveryKey));}catch{pending=null;}if(pending){$('[data-recover]').hidden=false;message.textContent='Há uma confirmação sem resposta. Recupere o lote antes de iniciar outro.';}lock(false);launcher.hidden=false;} };
+  return { enable(member) {canPublish=(!relational||relational.runtime)&&member.role==='admin';key=`neurai:auto:${member.userId}`;recoveryKey=`neurai:pending:${relational?'relational:':''}${member.userId}`;automatic.checked=canPublish&&storage.get(key)==='true';automatic.disabled=!canPublish;$('[data-permission]').textContent=canPublish?'Preferência salva neste navegador para sua conta. Só publica após sua confirmação.':'Seu perfil pode salvar preços. A publicação é restrita aos administradores.';try{pending=JSON.parse(storage.get(recoveryKey));}catch{pending=null;}if(pending){$('[data-recover]').hidden=false;message.textContent='Há uma confirmação sem resposta. Recupere o lote antes de iniciar outro.';}lock(false);launcher.hidden=false;} };
 }
