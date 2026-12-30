@@ -61,7 +61,7 @@ if (action === 'seed') {
       throw Error('Cópia publicada anterior não verificada; não publique o rascunho para iniciar o runtime.');
   }
   if(active&&process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,'relational=true\n');
-  await writeFile('published-catalog.json', JSON.stringify(validateCatalog(catalog)));
+  await writeFile('published-catalog.json', JSON.stringify(validateCatalog(catalog,{relational:active})));
 } else if (['published','failed'].includes(action) && PUBLICATION_ID) {
   await rpc('catalog_publication_finish', { publication_id: PUBLICATION_ID, worker_run: process.env.GITHUB_RUN_ID, result_status: action });
 } else if (action === 'dispatch-next') {

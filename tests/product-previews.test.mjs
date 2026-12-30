@@ -23,3 +23,26 @@ test('source allowlist rejects credentials, querystrings, untrusted domains and 
   assert.equal(publicProductSource(source, origin), true);
   for (const url of [source + '?token=secret', source + '#fragment', source.replace('https://', 'https://user:secret@'), source.replace('/public/', '/authenticated/'), source.replace('product-images', 'campaign-images')]) assert.equal(publicProductSource(url, origin), false);
 });
+test('25,000 products and variants never overflow the static preview budget',async()=>{
+ const {selectProductPreviewSources,MAX_STATIC_PREVIEW_SOURCES}=await import('../scripts/product-previews.mjs');
+ const image=i=>source.replace('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','bbbbbbbb-bbbb-bbbb-bbbb-'+String(i).padStart(12,'0'));
+ const products=Array.from({length:25000},(_,i)=>({imageUrl:image(i),active:true,featured:i===24999,variants:i%8===0?[{imageUrl:image(i+25000)}]:[]}));
+ const result=selectProductPreviewSources({products},origin);
+ assert.equal(result.eligibleCount,28125);
+ assert.equal(result.sources.length,MAX_STATIC_PREVIEW_SOURCES);
+ assert.ok(result.sources.length<=2500);
+ assert.equal(result.sources[0],image(24999));
+ assert.ok(!result.sources.includes(image(24998)));
+ assert.ok(result.sources.every(x=>publicProductSource(x,origin)));
+ assert.ok(Buffer.byteLength(JSON.stringify(Object.fromEntries(result.sources.map(x=>[x,'assets/product-previews/'+('a'.repeat(64))+'.webp']))))<600000);
+});
+test('preview builder leaves uncached images on their original URLs and only fetches bounded public sources',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'product-previews-cap-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const image=i=>source.replace('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','bbbbbbbb-bbbb-bbbb-bbbb-'+String(i).padStart(12,'0'));
+ const original=await sharp({create:{width:640,height:480,channels:3,background:'#e00'}}).png().toBuffer();
+ const calls=[];
+ const result=await buildProductPreviews({catalog:{products:[{imageUrl:image(1),active:true},{imageUrl:image(2),active:true},{imageUrl:image(3),active:true,featured:true}]},projectUrl:origin,cacheDir:join(dir,'cache'),outDir:join(dir,'dist'),maxSources:2,fetcher:async url=>{calls.push(url);return new Response(original);}});
+ assert.deepEqual(calls,[image(3),image(1)]);
+ assert.equal(Object.keys(result.previews).length,2);assert.equal(result.previews[image(2)],undefined);
+ assert.equal(result.stats.skipped,1);
+});

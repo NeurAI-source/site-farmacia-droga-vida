@@ -5,6 +5,10 @@ import sharp from 'sharp';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const MAX_IMAGE = 5 * 1024 * 1024;
+// Free Cloudflare Pages has a 20,000-file limit. Keep the preview manifest
+// and generated static files comfortably bounded regardless of catalog size.
+// Other catalog images still use their original URLs; no image is erased.
+export const MAX_STATIC_PREVIEW_SOURCES = 2000;
 
 export function publicProductSource(value, projectUrl) {
   try {
@@ -15,9 +19,22 @@ export function publicProductSource(value, projectUrl) {
   } catch { return false; }
 }
 
-export async function buildProductPreviews({ catalog, projectUrl, cacheDir, outDir, fetcher = fetch }) {
-  const previews = {}, stats = { images: 0, sourceBytes: 0, previewBytes: 0 };
-  const sources = [...new Set(catalog.products.flatMap(p => [p.imageUrl,...(p.variants||[]).map(v=>v.imageUrl)]).filter(url => publicProductSource(url, projectUrl)))];
+export function selectProductPreviewSources(catalog, projectUrl, maxSources=MAX_STATIC_PREVIEW_SOURCES) {
+  if (!Number.isSafeInteger(maxSources) || maxSources<0 || maxSources>MAX_STATIC_PREVIEW_SOURCES) throw Error('Invalid preview budget');
+  const eligible = new Set();
+  // Prioritize featured items, then the existing catalog order. Avoid caching
+  // disabled-only images, while preserving shared sources used by active items.
+  for (const featured of [true,false]) for (const p of catalog.products) {
+    if (p.active===false || (p.featured===true)!==featured) continue;
+    for (const url of [p.imageUrl,...(p.variants||[]).map(v=>v.imageUrl)]) {
+      if (publicProductSource(url,projectUrl)) eligible.add(url);
+    }
+  }
+  return {sources:[...eligible].slice(0,maxSources),eligibleCount:eligible.size};
+}
+export async function buildProductPreviews({ catalog, projectUrl, cacheDir, outDir, fetcher = fetch, maxSources=MAX_STATIC_PREVIEW_SOURCES }) {
+  const {sources,eligibleCount}=selectProductPreviewSources(catalog,projectUrl,maxSources);
+  const previews = {}, stats = { images: 0, sourceBytes: 0, previewBytes: 0, skipped:eligibleCount-sources.length };
   await mkdir(join(cacheDir, 'originals'), { recursive: true });
   await mkdir(join(outDir, 'assets', 'product-previews'), { recursive: true });
   for (const source of sources) {

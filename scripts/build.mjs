@@ -38,11 +38,11 @@ if (key && !key.startsWith('sb_publishable_')) {
 }
 await writeFile(new URL('public-config.js', dist), `export const config = ${JSON.stringify({url,key,...(process.env.CATALOG_RELATIONAL_RUNTIME==='1'?{relationalPreview:true,relationalRuntime:true}:process.env.CATALOG_RELATIONAL_PREVIEW==='1'?{relationalPreview:true}:{})})};\n`);
 const source = process.env.CATALOG_FILE || new URL('catalog.json', root);
-const catalog = validateCatalog(JSON.parse(await readFile(source, 'utf8')));
+const catalog = validateCatalog(JSON.parse(await readFile(source, 'utf8')), {relational:process.env.CATALOG_RELATIONAL_RUNTIME==='1'||process.env.CATALOG_RELATIONAL_PREVIEW==='1'});
 const media = await buildProductPreviews({ catalog, projectUrl: url,
   cacheDir: fileURLToPath(new URL('.media-cache/', root)), outDir: fileURLToPath(dist) });
 await writeFile(new URL('product-media.js', dist), `export const productPreviews = ${JSON.stringify(media.previews)};\n`);
-console.log(`Public previews: ${media.stats.images}; originals ${media.stats.sourceBytes} bytes; previews ${media.stats.previewBytes} bytes.`);
+console.log(`Public previews: ${media.stats.images}; original-URL fallbacks ${media.stats.skipped}; originals ${media.stats.sourceBytes} bytes; previews ${media.stats.previewBytes} bytes.`);
 const mediaPlugin = { name: 'public-product-previews', setup(builder) {
   builder.onLoad({ filter: /[\\/]product-media\.js$/ }, () => ({ contents: `export const productPreviews = ${JSON.stringify(media.previews)};`, loader: 'js' }));
 } };

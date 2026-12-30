@@ -18,3 +18,17 @@ test('worker accepts contiguous byte-limited snapshot pages, never skips rows',a
  const calls=[];const restored=await fetchRelationalSnapshot({marker,publicationId:'11111111-1111-4111-8111-111111111111',rpc:async(_,p)=>{calls.push(p.p_offset);const rows=products.slice(p.p_offset,p.p_offset+25).map((product,i)=>({id:product.id,position:p.p_offset+i,product}));return {revision:1551,total:products.length,rows,nextOffset:p.p_offset+rows.length,byteLimited:rows.length<Math.min(100,products.length-p.p_offset)};}});
  assert.deepEqual(restored.products,products);assert.deepEqual(calls,[0,25,50,75,100,125,150,175,200,225]);
 });
+test('relational snapshots support 25,000 products with a hard cap and legacy validation stays bounded',async()=>{
+ const {validateCatalog}=await import('../catalog-validation.js');
+ const rows=Array.from({length:25000},(_,i)=>({...sample.products[0],id:i+1,shortCode:String(i+1),variants:[]}));
+ const nextMarker={...marker,snapshotCount:rows.length};
+ const offsets=[];
+ const result=await fetchRelationalSnapshot({marker:nextMarker,publicationId:'11111111-1111-4111-8111-111111111111',workerRun:'123',rpc:async(_,p)=>{
+   offsets.push(p.p_offset);const batch=rows.slice(p.p_offset,p.p_offset+p.p_limit).map((product,i)=>({id:product.id,position:p.p_offset+i,product}));
+   return {revision:25000,total:rows.length,rows:batch,nextOffset:p.p_offset+batch.length};
+ }});
+ assert.equal(result.products.length,25000);assert.equal(offsets.length,250);assert.equal(offsets.at(-1),24900);
+ assert.throws(()=>validateCatalog(result),/inválido/i);
+ assert.equal(validateCatalog(result,{relational:true}).products.length,25000);
+ await assert.rejects(()=>fetchRelationalSnapshot({marker:{...nextMarker,snapshotCount:25001},publicationId:'11111111-1111-4111-8111-111111111111',rpc:()=>assert.fail('Out-of-limit network request')}),/inválido/i);
+});

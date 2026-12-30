@@ -304,3 +304,29 @@ test('all additive migrations coexist and isolated runtime activation retains dr
  const next=await call(db,'catalog_relational_snapshot_page',[snap,'12345',first.nextOffset,100]);assert.equal(next.rows[0].position,first.nextOffset);
  }finally{await db.close();}
 });
+
+test('publication capacity migration allows a complete 25,000-row snapshot but rejects 25,001',async()=>{
+ const db=await fixture();try{
+ const admin='33333333-3333-4333-8333-333333333333';
+ await call(db,'catalog_relational_activate',[1551,1548]);
+ // Seed only this isolated PostgreSQL fixture with realistic distinct rows.
+ // The production importer must still use bounded, independent batch requests.
+ await db.exec(`insert into public.produtos(scope,id,source_position,nome,marca,categoria,subcategoria,preco_centavos,estoque,imagem_url,ativo,atributos,created_at,updated_at)
+ select 'draft',i,i-1,'Sintético '||i,p.marca,p.categoria,p.subcategoria,1000+(i%30000),10,'assets/logo.png',true,
+ p.atributos||jsonb_build_object('ean','7893'||lpad(i::text,9,'0'),'shortCode',(200000+i)::text,'variants','[]'::jsonb,'imagePending',false),now(),now()
+ from generate_series(81,25001)i cross join public.produtos p where p.scope='draft' and p.id=1`);
+ await assert.rejects(()=>call(db,'catalog_request_relational_publication',[admin,1551]),/limite suportado/i);
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230234335_catalog_relational_capacity_25000.sql',import.meta.url),'utf8'));
+ await assert.rejects(()=>call(db,'catalog_request_relational_publication',[admin,1551]),/limite suportado/i);
+ await db.exec("delete from public.produtos where scope='draft' and id=25001");
+ await db.exec('set role anon');await assert.rejects(()=>call(db,'catalog_request_relational_publication',[admin,1551]),/permission denied/i);await db.exec('reset role');
+ await assert.rejects(()=>call(db,'catalog_request_relational_publication',[actor,1551]),/administradores/i);
+ const id=await call(db,'catalog_request_relational_publication',[admin,1551]);
+ assert.equal((await call(db,'catalog_dispatch_claim',[false])).id,id);
+ const marker=await call(db,'catalog_publication_start',[id,'123456789']);assert.equal(marker.snapshotCount,25000);
+ const last=await call(db,'catalog_relational_snapshot_page',[id,'123456789',24900,100]);assert.equal(last.rows.length,100);assert.equal(last.rows.at(-1).id,25000);
+ await call(db,'catalog_publication_finish',[id,'123456789','published']);
+ assert.equal((await db.query("select count(*)::int as n from public.produtos where scope='published'")).rows[0].n,25000);
+ assert.equal((await call(db,'catalog_relational_public_detail',[25000,'2'])).id,25000);
+ }finally{await db.close();}
+});
