@@ -208,3 +208,18 @@ test('relational price review/reversal uses exact raw identity, groups variants,
  assert.deepEqual((await db.query('select catalog from public.catalog_draft')).rows[0].catalog,draft);
  }finally{await db.close();}
 });
+
+test('photo queue pages only matching products and keeps photo identities/URLs',async()=>{
+ const db=await fixture();try{
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230163100_catalog_relational_photos.sql',import.meta.url),'utf8'));
+ await call(db,'catalog_relational_seal',['draft',1551]);
+ await db.exec('set role service_role');
+ const page=await call(db,'catalog_relational_photo_page',[0,30,false,'']);
+ assert.equal(page.total,80);assert.equal(page.rows.length,30);assert.ok(!('content' in page.rows[0].produto));
+ assert.equal(page.rows[0].produto.imageUrl,products[0].imageUrl);assert.equal(page.rows[0].produto.variants[0].shortCode,'999999');
+ const hit=await call(db,'catalog_relational_photo_page',[0,30,false,'999999']);assert.equal(hit.total,1);
+ assert.ok((await call(db,'catalog_relational_photo_page',[0,30,true,''])).rows.some(r=>r.produto.id===1));
+ await assert.rejects(()=>call(db,'catalog_relational_photo_page',[0,31,false,'']),/Pagin/i);
+ await db.exec('set role authenticated');await assert.rejects(()=>call(db,'catalog_relational_photo_page',[0,30,false,'']),/permission denied/);
+ }finally{await db.close();}
+});

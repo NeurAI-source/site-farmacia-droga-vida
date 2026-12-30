@@ -94,3 +94,8 @@ O build com `CATALOG_RELATIONAL_PREVIEW=1` usa o mesmo painel e editor existente
 - Prévia de até 100 códigos via índice de identidades; retorno DTO leve, preservando distinção entre código principal e apresentação e exigindo código bruto exato.
 - Confirmação por versão, preço anterior, produto/variante e chave idempotente. Alterações agrupadas em um patch por produto. Reversão exige o preço exato do lote original, uma única vez.
 - Histórico `price_batches` e registro por produto permanecem. Publicação automática fica bloqueada na prévia; somente fluxo runtime autorizado pode solicitar snapshot novo. Nenhuma publicação real foi disparada.
+
+### Etapa 10 — fotos isoladas
+- A Central de Fotos consulta até 30 produtos por página, incluindo as respectivas apresentações; busca por nome/EAN/código, filtro de pendências e projeção sem conteúdo longo.
+- A fonte de imagens consulta exclusivamente o produto selecionado; preserva verificação de EAN, embalagem, licença, autorização e limites. Upload só pela rota protegida da cópia com `CATALOG_RELATIONAL_PHOTO_STAGING_ENABLED=true`. Não foi enviada nenhuma imagem à Storage oficial durante os testes.
+- Fotos aprovadas carregam somente os IDs selecionados e gravam patches por produto com revisão e URL, preservando as demais informações. A API permite corpo até 1,75 MB unicamente nas rotas autenticadas de escrita relacional; limites por produto e lote continuam ativos. O limite anterior de 50 KB permanece para as rotas legadas.

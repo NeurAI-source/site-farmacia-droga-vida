@@ -1,5 +1,5 @@
 // Staging-only routes. Called only after verifiedSession + team membership + quota.
-export const relationalCatalogActions=['relational-catalog-meta','relational-catalog-batch','relational-catalog-page','relational-catalog-detail','relational-catalog-write','relational-price-context','relational-price-batch'];
+export const relationalCatalogActions=['relational-catalog-meta','relational-catalog-batch','relational-catalog-page','relational-catalog-detail','relational-catalog-write','relational-price-context','relational-price-batch','relational-photo-page'];
 const id=x=>Number.isSafeInteger(x)&&x>=0;
 const requestId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const sorts=new Set(['name','brand','category','price','price_desc','createdAt','updatedAt']);
@@ -14,6 +14,10 @@ async function rpc(db,name,params){
 }
 export async function relationalCatalogAction({body,db,user,role}){
  if(!user?.id||!['admin','owner','manager','editor'].includes(role))throw Error('Usuário não autorizado.');
+ if(body.action==='relational-photo-page'){
+  if(!['admin','owner'].includes(role)||!Number.isSafeInteger(body.offset)||body.offset<0||!Number.isSafeInteger(body.limit)||body.limit<1||body.limit>30||typeof body.pending!=='boolean'||typeof body.search!=='string'||body.search.length>160)throw Error('Página de fotos inválida.');
+  return rpc(db,'catalog_relational_photo_page',{p_offset:body.offset,p_limit:body.limit,p_pending:body.pending,p_search:body.search});
+ }
  if(body.action==='relational-price-context'){
   if(!Array.isArray(body.codes)||body.codes.length>100||body.codes.some(c=>typeof c!=='string'||!/^[A-Z0-9._/-]{1,40}$/i.test(c)))throw Error('Códigos inválidos.');
   return rpc(db,'catalog_relational_price_context',{p_codes:body.codes});

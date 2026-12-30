@@ -37,9 +37,13 @@ Deno.serve(async req => {
     if (!member) return reply({ error: 'Usuário não autorizado.' }, 403);
     await panelQuota(db, user.id);
     if (new URL(req.url).searchParams.get('action') === 'upload-product-image') {
+      if(new URL(req.url).searchParams.get('relational')==='1'&&env('CATALOG_RELATIONAL_PHOTO_STAGING_ENABLED')!=='true')return reply({error:'Upload da cópia isolada desativado.'},403);
       return reply(await uploadProductImage(req, db, user));
     }
-    const body = await readJson(req, 50000);
+    const relationalWrite=new URL(req.url).searchParams.get('relational-write')==='1';
+    if(relationalWrite&&env('CATALOG_RELATIONAL_STAGING_ENABLED')!=='true')return reply({error:'Catálogo relacional ainda não ativado.'},403);
+    const body = await readJson(req, relationalWrite?1750000:50000);
+    if(relationalWrite&&!['relational-catalog-write','relational-catalog-batch'].includes(body.action))return reply({error:'Ação inválida.'},400);
     if(relationalCatalogActions.includes(body.action)){
       if(env('CATALOG_RELATIONAL_STAGING_ENABLED')!=='true')return reply({error:'Catálogo relacional ainda não ativado.'},403);
       try{return reply(await relationalCatalogAction({body,db,user,role:member.role}));}
@@ -50,7 +54,11 @@ Deno.serve(async req => {
       try{return reply(await relationalRegistrationAction({body,db,user,role:member.role}));}
       catch(error){return reply({error:error instanceof Error?error.message:'Não foi possível importar.'},409);}
     }
-    if(photoActions.includes(body.action))return reply(await photoSourceAction({body,db,user,role:member.role,env}));
+    if(typeof body.action==='string'&&body.action.startsWith('relational-photo-')&&photoActions.includes(body.action.slice(11))){
+      if(env('CATALOG_RELATIONAL_PHOTO_STAGING_ENABLED')!=='true')return reply({error:'Fonte de fotos da cópia isolada desativada.'},403);
+      return reply(await photoSourceAction({body:{...body,action:body.action.slice(11)},db,user,role:member.role,env,relational:true}));
+    }
+    if(photoActions.includes(body.action))return reply(await photoSourceAction({body,db,user,role:member.role,env,relational:env('CATALOG_RELATIONAL_RUNTIME_ENABLED')==='true'}));
     if(registrationActions.includes(body.action)){
       if(!['admin','owner'].includes(member.role))return reply({error:'Somente administradores podem importar produtos.'},403);
       try{return reply(await registrationAction({body,db,user}));}

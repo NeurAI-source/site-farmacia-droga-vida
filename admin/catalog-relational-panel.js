@@ -1,11 +1,12 @@
 // Staging path for the real panel's dashboard, product list and edit dialog.
 // Every list is one bounded page; every detail/save concerns one item.
 import {authorize,membership} from './session.js';
-import {adminAction} from './backend.js';
+import {adminAction,uploadProductImage} from './backend.js';
 import {createCatalogClient,debounceCatalogSearch} from './catalog-relational-client.js';
 import {mountShadeEditor} from './shade-editor.js';
 import {mergeEditedVariant,canonicalCode} from '../product-identities.js';
 import {validateCatalog} from '../catalog-validation.js';
+import {mountPhotoQueue} from './photo-queue.js';
 import {mountNeurAI} from './neurai.js';
 import {mountRegistration} from './registration.js';
 import {money} from '../catalog-utils.js';
@@ -19,12 +20,12 @@ const api=createCatalogClient(adminAction);
 const form=$('#product-form'),field=name=>form.elements.namedItem(name);
 let newCreatedAt='',meta,view='dashboard',page=1,total=0,epoch=0,editEpoch=0,editing=null,revision=null,busy=false,pending=null,variantId=Date.now();
 const pageSize=50;
-let registration;
+let registration,photos;
 const safeViews=new Set(['dashboard','products','offers','categories','stores']);
 const say=s=>{$('#toast').textContent=s;};
-const stagingUpload=async()=>{throw Error('Envio de fotos ainda não ativado na cópia isolada; mantenha a URL original ou informe uma URL aprovada.');};
+const stagingUpload=file=>uploadProductImage(file,true);
 const shade=mountShadeEditor({form,upload:stagingUpload,onModeChange:()=>shade.sync()});
-$('#image-upload').disabled=true;
+$('#image-upload').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;const token=editEpoch;e.target.disabled=true;try{const result=await stagingUpload(file);if(token===editEpoch&&validImage(result.url)){field('imageUrl').value=result.url;preview();}}catch(error){$('#form-error').textContent=error.message;}finally{e.target.disabled=false;e.target.value='';}};
 let categories=[],pageRows=[],bulkBusy=false,bulkPending=null;const selected=new Set();
 const toolbar=$('#catalog-view .toolbar');
 const sort=document.createElement('select');sort.id='catalog-sort';sort.setAttribute('aria-label','Ordenar produtos');sort.innerHTML=[['brand','Marca'],['name','Nome'],['category','Categoria'],['price','Preço'],['createdAt','Data de cadastro'],['updatedAt','Data de atualização']].map(([v,t])=>`<option value="${v}">${t}</option>`).join('');toolbar.append(sort);
@@ -113,12 +114,13 @@ async function reloadMeta(){
 function setView(name){
  if(!safeViews.has(name))return;
  view=name;++epoch;debounced.cancel();document.querySelectorAll('.view').forEach(v=>v.hidden=true);
- const root={dashboard:'#dashboard',categories:'#categories-view',stores:'#stores-view',registration:'#registration-view'}[name]||'#catalog-view';
+ const root={dashboard:'#dashboard',categories:'#categories-view',stores:'#stores-view',registration:'#registration-view',photos:'#photo-queue-view'}[name]||'#catalog-view';
  $(root).hidden=false;document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===name));
- $('#title').textContent={dashboard:'Visão geral',products:'Produtos',offers:'Ofertas e destaques',categories:'Categorias',stores:'Nossas lojas',registration:'Importar da Trier'}[name];
+ $('#title').textContent={dashboard:'Visão geral',products:'Produtos',offers:'Ofertas e destaques',categories:'Categorias',stores:'Nossas lojas',registration:'Importar da Trier',photos:'Central de fotos'}[name];
  $('#new-product').hidden=!['dashboard','products','offers'].includes(name);
  if(['products','offers'].includes(name))loadPage(1);
  if(name==='registration')registration?.show();
+ if(name==='photos')photos?.show();
 }
 function preview(){const src=image(field('imageUrl').value.trim());$('#product-preview').hidden=!src;if(src)$('#product-preview').src=src;else $('#product-preview').removeAttribute('src');}
 field('imageUrl').addEventListener('input',preview);field('category').onchange=()=>{fillSubcategories();shade.sync();};field('subcategory').onchange=()=>shade.sync();
@@ -126,7 +128,7 @@ function variantRow(v={}){
  const row=document.createElement('div');row.className='variant';row.dataset.id=String(v.id||++variantId);
  const fields=[['size','Tamanho','text',v.size||''],['packageQuantity','Qtd. por pacote','number',v.packageQuantity||1],['shortCode','Código reduzido','text',v.shortCode||''],['price','Preço (R$)','number',v.priceCents!=null?v.priceCents/100:''],['stockQuantity','Estoque','number',v.stockQuantity||0]];
  for(const [key,label,type,value]of fields){const l=document.createElement('label');l.append(document.createTextNode(label));const input=document.createElement('input');input.type=type;input.dataset.field=key;input.value=value;if(type==='number'){input.min=key==='stockQuantity'?'0':key==='price'?'0.01':'1';input.step=key==='price'?'0.01':'1';}input.required=['size','packageQuantity','stockQuantity'].includes(key);l.append(input);row.append(l);}
- const remove=document.createElement('button');remove.type='button';remove.setAttribute('aria-label','Remover tamanho');remove.textContent='×';remove.onclick=()=>row.remove();row.append(remove);$('#variants').append(row);shade.decorate(row,v);row.querySelector('[data-shade-upload]').disabled=true;shade.sync();
+ const remove=document.createElement('button');remove.type='button';remove.setAttribute('aria-label','Remover tamanho');remove.textContent='×';remove.onclick=()=>row.remove();row.append(remove);$('#variants').append(row);shade.decorate(row,v);shade.sync();
 }
 $('#add-variant').onclick=()=>variantRow();
 function closeEditor(){if(busy)return;if(pending){say('Confirme a gravação pendente antes de fechar.');return;}editing=null;revision=null;pending=null;++editEpoch;$('#editor').close();}
@@ -203,10 +205,20 @@ if(await authorize()){
    reload:reloadMeta,save:()=>{throw Error('Use o cadastro relacional.');},onEdit:edit,onNew:edit,setView,notify:say,
    relational:{context:rows=>adminAction('relational-registration-context',{rows:rows.map(r=>({name:r.name,shortCode:r.shortCode,ean:r.ean,externalId:r.externalId})),targetIds:[]}),targets:query=>api.page({limit:30,search:query})}});
   registration.enable(membership);document.querySelector('[data-view="registration"]').hidden=false;
+  safeViews.add('photos');
+  photos=mountPhotoQueue({getCatalog:()=>({...meta.metadata,products:[]}),getVersion:()=>meta.version,reload:reloadMeta,
+   save:()=>{throw Error('Use a central relacional.');},upload:file=>uploadProductImage(file,true),
+   action:(action,payload)=>adminAction('relational-'+action,payload),notify:say,onEdit:edit,setView,
+   relational:{page:params=>adminAction('relational-photo-page',params),
+    load:async(ids,version)=>{const rows=[];for(const id of ids){const d=await api.detail(id);if(!d?.produto)throw Error('Produto removido.');rows.push(d);}const m=await api.metadata();if(m.version!==version)throw Error('Catálogo alterado. Recarregue e revise.');return rows;},
+    save:async(next,loaded,version)=>{const operations=next.products.flatMap(p=>{const old=loaded.find(r=>r.produto.id===p.id);const patch={};for(const key of ['imageUrl','imagePending','registration','photoReview','variants'])if(JSON.stringify(old.produto[key])!==JSON.stringify(p[key]))patch[key]=p[key];return Object.keys(patch).length?[{operation:'patch',id:p.id,expectedRevision:old.revision,patch}]:[];});
+     if(operations.length)await api.batch(version,operations,null,crypto.randomUUID());return true;}
+   }});
+  photos.enable(membership);document.querySelector('[data-view="photos"]').hidden=false;
  }
  document.querySelectorAll('[data-view]').forEach(b=>{if(!safeViews.has(b.dataset.view))b.hidden=true;});
  for(const selector of ['#publish','#export','#manage-users','.traffic','#publication-status'])$(selector).hidden=true;
- $('.notice strong').textContent='Cópia relacional isolada';$('.notice p').textContent='Cadastro, pesquisa, edição e importação revisada em teste. Publicação, fotos e demais escritores ainda não ativados.';
+ $('.notice strong').textContent='Cópia relacional isolada';$('.notice p').textContent='Cadastro, pesquisa, edição e importação revisada em teste. Publicação e demais escritores ainda não ativados. A central de fotos depende de configuração isolada.';
  $('#subtitle').textContent='Prévia isolada — nenhuma alteração no catálogo oficial.';
  try{await reloadMeta();setView('dashboard');}
  catch(e){$('#subtitle').textContent=e.message;$('#new-product').disabled=true;sort.disabled=true;document.querySelectorAll('[data-view]').forEach(b=>b.disabled=true);}
