@@ -25,7 +25,7 @@ if (action === 'seed') {
   console.log('Catálogo inicial preparado; rascunhos existentes preservados.');
 } else if (action === 'fetch') {
   let catalog;
-  let publicationId = PUBLICATION_ID, snapshotWorker = null;
+  let publicationId = PUBLICATION_ID, snapshotWorker = null, publishedVersion = null;
   if (!publicationId) {
     const claimed = await rpc('catalog_dispatch_claim', { retry_pending: false });
     publicationId = claimed?.id || '';
@@ -40,15 +40,27 @@ if (action === 'seed') {
       process.exit(0);
     }
   } else {
-    const rows = await request('publications?select=id,catalog&status=eq.published&order=draft_version.desc&limit=1');
+    const rows = await request('publications?select=id,draft_version,catalog&status=eq.published&order=draft_version.desc,finished_at.desc.nullslast,id.desc&limit=1');
     publicationId=rows[0]?.id;
+    publishedVersion=rows[0]?.draft_version;
     catalog = rows[0]?.catalog || JSON.parse(await readFile('catalog.json', 'utf8'));
   }
+  const enabled=process.env.CATALOG_RELATIONAL_PUBLISH_ENABLED==='true';
+  // A code-only deployment may be the first relational build. Preserve the
+  // already-approved legacy publication (not the newer, unpublished draft).
+  // Only the server worker reads that bounded legacy payload during transition.
+  const active=(!snapshotWorker||enabled||catalog.relationalSnapshot===true)
+    ? await rpc('catalog_relational_runtime_active',{}) : false;
+  if(typeof active!=='boolean'||active!==enabled)throw Error('Configuração de publicação relacional não coincide com o banco.');
   if(catalog.relationalSnapshot===true){
-    if(process.env.CATALOG_RELATIONAL_PUBLISH_ENABLED!=='true')throw Error('Publicação relacional ainda não autorizada neste workflow.');
+    if(!active)throw Error('Publicação relacional ainda não autorizada neste workflow.');
     catalog=await fetchRelationalSnapshot({marker:catalog,publicationId,workerRun:snapshotWorker,rpc});
-    if(process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,'relational=true\n');
+  }else if(active){
+    if(snapshotWorker||!publicationId||!Number.isSafeInteger(publishedVersion)||
+      await rpc('catalog_relational_verify',{p_scope:'published',p_expected_version:publishedVersion})!==true)
+      throw Error('Cópia publicada anterior não verificada; não publique o rascunho para iniciar o runtime.');
   }
+  if(active&&process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,'relational=true\n');
   await writeFile('published-catalog.json', JSON.stringify(validateCatalog(catalog)));
 } else if (['published','failed'].includes(action) && PUBLICATION_ID) {
   await rpc('catalog_publication_finish', { publication_id: PUBLICATION_ID, worker_run: process.env.GITHUB_RUN_ID, result_status: action });
