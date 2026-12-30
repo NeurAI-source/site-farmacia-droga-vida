@@ -54,3 +54,11 @@ A segunda migration cria índices de identidade de variantes e busca normalizada
 - catalog_relational_write: membro ativo verificado no servidor, uma operação/registro, limite individual, controle de versão por linha, identificador de requisição idempotente, histórico específico e proteção contra novas colisões. Gera ID sem reusar identificadores excluídos. Não toca a versão publicada.
 - As novas funções continuam executáveis apenas por service_role; não conceder a anon/authenticated. A integração do servidor deve validar a sessão e escolher escopo e identidade do ator; nunca aceitar esses controles do navegador.
 O catálogo antigo continua sendo a fonte oficial enquanto as novas APIs não estiverem completamente integradas. O teste de interface e o teste com dados reais restaurados ainda são bloqueadores.
+
+## Etapa 3 — painel paginado em prévia isolada
+O build com `CATALOG_RELATIONAL_PREVIEW=1` usa o mesmo painel e editor existentes com o controlador relacional. O servidor exige `CATALOG_RELATIONAL_STAGING_ENABLED=true` e sessão/equipe/quota verificadas. Somente configure ambos num projeto isolado; sem flags, o painel de produção permanece inalterado.
+- Visão geral e categorias: contagens reais agregadas no banco, cinco produtos recentes; não lê o JSON global.
+- Produtos e ofertas: página de 50, filtros por categoria/status/oferta, busca com 400ms e resposta obsoleta descartada. Não carrega bulas/atributos detalhados na lista.
+- Editor: busca um produto por ID, salva objeto individual (mantém os campos não editados), alocação de ID no banco, edição por revisão, exclusão explícita por ID, recuperação por identificador de requisição na sessão do editor.
+- Os escritores ainda não migrados (importação Trier, fotos, revisão automática, publicação, exportação, gestão de categorias) ficam deliberadamente desativados nesta prévia; não a habilite em produção. URLs de fotos e variantes são preservadas.
+- Teste Playwright em Chrome desktop/mobile, API simulada e validação SQL PGlite separada: paginação, busca, cadastro, edição preservando atributos, exclusão individual; nenhuma chamada a catalog_draft/save_catalog. Não equivale a teste com banco restaurado.

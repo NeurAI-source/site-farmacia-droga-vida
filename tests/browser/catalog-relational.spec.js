@@ -1,0 +1,59 @@
+import {test,expect} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+const original=JSON.parse(readFileSync(new URL('../../catalog.json',import.meta.url)));
+test('relational admin preview uses the existing panel, bounded pages, single product and no global payload',async({page})=>{
+ const actor='11111111-1111-4111-8111-111111111111';
+ const user={id:actor,email:'editor@example.test',role:'authenticated',aud:'authenticated'},token='e30.'+Buffer.from(JSON.stringify({sub:actor,role:'authenticated',aal:'aal2',exp:4102444800})).toString('base64url')+'.test';
+ const products=Array.from({length:123},(_,i)=>({...original.products[0],id:i+1,name:'Produto '+String(i+1).padStart(3,'0'),shortCode:String(i+1),ean:'',variants:[],content:{description:'Descrição preservada'},custom:{keep:true}}));
+ const calls=[],legacy=[];
+ const row=p=>({id:p.id,nome:p.name,marca:p.brand,categoria:p.category,subcategoria:p.subcategory,preco_centavos:p.priceCents,old_price_cents:p.oldPriceCents,estoque:p.stockQuantity,imagem_url:p.imageUrl,ativo:p.active,codigo_reduzido:p.shortCode,variant_count:p.variants.length,detalhe:p.detail,row_revision:1});
+ await page.route('**/public-config.js',r=>r.fulfill({contentType:'text/javascript',body:'export const config={url:"https://relational-test.supabase.co",key:"sb_publishable_test",relationalPreview:true};'}));
+ await page.addInitScript(({user,token})=>localStorage.setItem('sb-relational-test-auth-token',JSON.stringify({access_token:token,refresh_token:'test',expires_at:4102444800,token_type:'bearer',user})),{user,token});
+ await page.route('https://relational-test.supabase.co/**',async r=>{
+   const url=new URL(r.request().url());let data={};
+   if(url.pathname.endsWith('/user'))data=user;
+   else if(url.pathname.includes('/team_members'))data={role:'editor',active:true};
+   else if(url.pathname.includes('/catalog_draft')||url.pathname.includes('/save_catalog')){legacy.push(url.pathname);return r.fulfill({status:500,json:{error:'Legacy blocked'}});}
+   else if(url.pathname.endsWith('/admin-api')){
+     const b=r.request().postDataJSON();calls.push(b);
+     if(b.action==='relational-catalog-meta')data={sealed:true,version:1551,metadata:{categories:original.categories},total:products.length,active:products.length,offers:0,category_counts:{},recent:products.slice(0,5).map(row)};
+     else if(b.action==='relational-catalog-page'){const p=products.filter(p=>p.name.toLowerCase().includes(b.search.toLowerCase()));data={total:p.length,rows:p.slice(b.offset,b.offset+b.limit).map(row)};}
+     else if(b.action==='relational-catalog-detail'){data={revision:1,produto:products.find(p=>p.id===b.id)};}
+     else if(b.action==='relational-catalog-write'){
+       if(b.operation==='insert'){const id=Math.max(...products.map(p=>p.id))+1;products.push({...b.product,id});data={id,revision:1,catalog_revision:1553};}
+       else if(b.operation==='delete'){const i=products.findIndex(p=>p.id===b.id);products.splice(i,1);data={id:b.id,deleted:true,catalog_revision:1554};}
+       else {const i=products.findIndex(p=>p.id===b.id);products[i]=b.product;data={id:b.id,revision:2,catalog_revision:1552};}
+     }
+   }
+   await r.fulfill({json:data});
+ });
+ await page.goto('/admin/');await expect(page.locator('#login-screen')).toBeHidden();
+ await expect(page.locator('#nav-count')).toHaveText('123');
+ await page.locator('[data-view="products"]').first().click();
+ await expect(page.locator('#rows tr')).toHaveCount(50);
+ await page.getByRole('button',{name:'Próxima página',exact:true}).click();
+ await expect(page.locator('#rows')).toContainText('Produto 051');
+ await page.locator('#search').fill('Produto 099');
+ await expect(page.locator('#rows tr')).toHaveCount(1);
+ await page.locator('#rows [data-edit]').click();
+ await expect(page.locator('#editor')).toBeVisible();
+ await page.locator('#product-form [name="name"]').fill('Produto editado');
+ await page.getByRole('button',{name:'Salvar produto',exact:true}).click();
+ await expect(page.locator('#editor')).toBeHidden();
+ const write=calls.find(c=>c.action==='relational-catalog-write');
+ expect(write.operation).toBe('update');expect(write.id).toBe(99);expect(write.product.name).toBe('Produto editado');
+ expect(write.product.content.description).toBe('Descrição preservada');expect(write.product.custom.keep).toBe(true);expect(write.product.products).toBeUndefined();
+ expect(calls.filter(c=>c.action==='relational-catalog-page').every(c=>c.limit<=50)).toBe(true);
+ await page.locator('#new-product').click();
+ await page.locator('#product-form [name="name"]').fill('Produto Novo');
+ await page.locator('#product-form [name="imageUrl"]').fill('assets/products/dipirona.webp');
+ await page.locator('#product-form [name="price"]').fill('10.45');
+ await page.getByRole('button',{name:'Salvar produto',exact:true}).click();
+ await expect(page.locator('#editor')).toBeHidden();
+ const insert=calls.find(c=>c.operation==='insert');expect(insert.id).toBeNull();expect(insert.product.priceCents).toBe(1045);
+ await page.locator('#search').fill('Produto Novo');await expect(page.locator('#rows tr')).toHaveCount(1);
+ await page.locator('#rows [data-edit]').click();await expect(page.locator('#editor')).toBeVisible();
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Excluir produto',exact:true}).click();await expect(page.locator('#editor')).toBeHidden();
+ const del=calls.find(c=>c.operation==='delete');expect(del.id).toBe(124);expect(del.product).toBeNull();
+ expect(legacy).toEqual([]);
+});

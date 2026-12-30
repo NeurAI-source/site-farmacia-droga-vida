@@ -57,7 +57,7 @@ create index produtos_search_normalized_idx on public.produtos using gin(
 -- Safe service-side pagination; list never returns nested attributes/bulas.
 -- 50 max, deterministic ordering, exact total and server-side filters.
 create function public.catalog_relational_page(p_scope text,p_offset integer,p_limit integer,p_search text,
-  p_category text,p_active boolean,p_sort text)
+  p_category text,p_active boolean,p_sort text,p_offers boolean default false)
 returns jsonb language plpgsql stable security invoker set search_path='' as $$
 declare ordering text; needle text; pattern text; result jsonb;
 begin
@@ -76,20 +76,38 @@ begin
   execute format(
     'with matched as not materialized (
        select p.scope,p.id,p.nome,p.marca,p.categoria,p.subcategoria,p.preco_centavos,p.estoque,p.imagem_url,
-         p.ativo,p.ean,p.principio_ativo,p.codigo_reduzido,p.created_at,p.updated_at,p.row_revision
+         p.ativo,p.ean,p.principio_ativo,p.codigo_reduzido,p.created_at,p.updated_at,p.row_revision,
+         coalesce((p.atributos->>''oldPriceCents'')::bigint,0) old_price_cents,
+         coalesce(p.atributos->>''detail'','''') detalhe, jsonb_array_length(coalesce(p.atributos->''variants'',''[]''::jsonb)) variant_count
        from public.produtos p
        where p.scope=$1 and ($1<>''published'' or p.ativo) and ($2 is null or p.categoria=$2)
          and ($3 is null or p.ativo=$3)
+         and (not $8 or coalesce(p.atributos->>''badge'','''')<>'''' or p.atributos->>''featured''=''true'' or coalesce((p.atributos->>''oldPriceCents'')::bigint,0)>p.preco_centavos)
          and ($4='''' or public.catalog_relational_normalize(p.search_text || '' '' || p.id::text) like $5
            or exists(select 1 from public.catalog_relational_identities i
              where i.scope=p.scope and i.product_id=p.id and (i.value ilike $5 or (i.kind=''code'' and $4~''^[0-9]+$'' and i.value=coalesce(nullif(ltrim($4,''0''),''''),''0'')))))
      ), page as (select * from matched order by %s offset $6 limit $7)
      select jsonb_build_object(''total'',(select count(*) from matched),''rows'',
        coalesce((select jsonb_agg(to_jsonb(page) order by %s) from page),''[]''::jsonb))',ordering,ordering)
-    into result using p_scope,p_category,p_active,needle,pattern,p_offset,p_limit;
+    into result using p_scope,p_category,p_active,needle,pattern,p_offset,p_limit,coalesce(p_offers,false);
   return result;
 end $$;
 
+create function public.catalog_relational_admin_meta()
+returns jsonb language sql stable security invoker set search_path='' as $$
+  select jsonb_build_object('metadata',m.metadata,'sealed',m.sealed,'version',coalesce(m.revision,m.source_version),
+    'total',(select count(*) from public.produtos where scope='draft'),
+    'active',(select count(*) from public.produtos where scope='draft' and ativo),
+    'offers',(select count(*) from public.produtos where scope='draft' and (
+      coalesce(atributos->>'badge','')<>'' or atributos->>'featured'='true' or
+      coalesce((atributos->>'oldPriceCents')::bigint,0)>preco_centavos)),
+    'category_counts',coalesce((select jsonb_object_agg(categoria,n) from (
+      select categoria,count(*) n from public.produtos where scope='draft' group by categoria) t),'{}'::jsonb),
+    'recent',coalesce((select jsonb_agg(to_jsonb(t) order by updated_at desc,id) from (
+      select id,nome,categoria,preco_centavos,imagem_url,updated_at from public.produtos
+      where scope='draft' order by updated_at desc,id limit 5)t),'[]'::jsonb))
+  from public.catalog_relational_meta m where m.scope='draft'
+$$;
 create function public.catalog_relational_detail(p_scope text,p_id bigint)
 returns jsonb language sql stable security invoker set search_path='' as $$
  select jsonb_build_object('revision',p.row_revision,'produto',public.catalog_relational_product(p))
@@ -221,13 +239,13 @@ begin
 end $$;
 
 revoke all on function public.catalog_relational_identity_items(jsonb),public.catalog_relational_refresh_identities(),
-public.catalog_relational_normalize(text),public.catalog_relational_page(text,integer,integer,text,text,boolean,text),
-public.catalog_relational_detail(text,bigint),public.catalog_relational_seal(text,bigint),
+public.catalog_relational_normalize(text),public.catalog_relational_page(text,integer,integer,text,text,boolean,text,boolean),
+public.catalog_relational_admin_meta(),public.catalog_relational_detail(text,bigint),public.catalog_relational_seal(text,bigint),
 public.catalog_relational_backfill(text,bigint,integer,integer),public.catalog_relational_write(uuid,text,bigint,bigint,jsonb,uuid)
 from public,anon,authenticated;
 grant execute on function public.catalog_relational_identity_items(jsonb),public.catalog_relational_refresh_identities(),
-public.catalog_relational_normalize(text),public.catalog_relational_page(text,integer,integer,text,text,boolean,text),
-public.catalog_relational_detail(text,bigint),public.catalog_relational_seal(text,bigint),
+public.catalog_relational_normalize(text),public.catalog_relational_page(text,integer,integer,text,text,boolean,text,boolean),
+public.catalog_relational_admin_meta(),public.catalog_relational_detail(text,bigint),public.catalog_relational_seal(text,bigint),
 public.catalog_relational_backfill(text,bigint,integer,integer),public.catalog_relational_write(uuid,text,bigint,bigint,jsonb,uuid)
 to service_role;
 commit;

@@ -36,7 +36,7 @@ if (key && !key.startsWith('sb_publishable_')) {
   let payload; try { payload = JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString()); } catch {}
   if (payload?.role !== 'anon') throw Error('Only a public publishable/anon key may be bundled.');
 }
-await writeFile(new URL('public-config.js', dist), `export const config = ${JSON.stringify({url,key})};\n`);
+await writeFile(new URL('public-config.js', dist), `export const config = ${JSON.stringify({url,key,...(process.env.CATALOG_RELATIONAL_PREVIEW==='1'?{relationalPreview:true}:{})})};\n`);
 const source = process.env.CATALOG_FILE || new URL('catalog.json', root);
 const catalog = validateCatalog(JSON.parse(await readFile(source, 'utf8')));
 const media = await buildProductPreviews({ catalog, projectUrl: url,
@@ -64,7 +64,7 @@ await writeFile(new URL('index.html',dist),html);
 const panelDirectory = new URL(`${panelPath}/`,dist);
 await mkdir(panelDirectory,{recursive:true});
 for (const file of ['admin.css','campaigns.css','registration.css','photo-queue.css']) await cp(new URL(`admin/${file}`,root),new URL(file,panelDirectory));
-const adminBundle=await build({entryPoints:[fileURLToPath(new URL('admin/admin.js',root))],bundle:true,format:'esm',platform:'browser',minify:true,external:['../vendor/supabase.js','../public-config.js'],entryNames:'admin-[hash]',outdir:fileURLToPath(panelDirectory),metafile:true});
+const adminBundle=await build({entryPoints:[fileURLToPath(new URL('admin/admin-entry.js',root))],bundle:true,format:'esm',platform:'browser',minify:true,external:['../vendor/supabase.js','../public-config.js'],entryNames:'admin-[hash]',outdir:fileURLToPath(panelDirectory),metafile:true});
 const adminFile=Object.keys(adminBundle.metafile.outputs).find(file=>file.endsWith('.js')).split(/[\\/]/).pop();
 const adminHtml=(await readFile(new URL('admin/index.html',root),'utf8')).replace(/src="admin\.js\?[^\"]*"/,`src="${adminFile}"`);
 await writeFile(new URL('index.html',panelDirectory),adminHtml);

@@ -32,7 +32,8 @@ const call=async(db,name,args)=>(await db.query('select public.'+name+'('+args.m
 test('paged reads use light columns, stable ordering and indexed variant identity search',async()=>{
  const db=await fixture();try{
  const p=await call(db,'catalog_relational_page',['draft',0,50,'',null,null,'name']);
- assert.equal(p.total,80);assert.equal(p.rows.length,50); assert.equal(p.rows[0].nome,'Produto 001');assert.ok(!('atributos' in p.rows[0])&&!('content' in p.rows[0]));
+ assert.equal(p.total,80);assert.equal(p.rows.length,50); assert.equal(p.rows[0].nome,'Produto 001');assert.equal(p.rows[0].variant_count,1);assert.ok(!('atributos' in p.rows[0])&&!('content' in p.rows[0]));
+ const stats=await call(db,'catalog_relational_admin_meta',[]);assert.equal(stats.total,80);assert.equal(stats.active,79);assert.equal(stats.metadata.categories.length,base.categories.length);assert.equal(stats.recent.length,5);assert.ok(!('products' in stats.metadata));
  const next=await call(db,'catalog_relational_page',['draft',50,50,'',null,null,'name']);assert.equal(next.rows.length,30);assert.equal(new Set([...p.rows,...next.rows].map(x=>x.id)).size,80);
  const hit=await call(db,'catalog_relational_page',['draft',0,20,'999999',null,null,'name']);assert.equal(hit.total,1);assert.equal(hit.rows[0].id,1);
  const padded=await call(db,'catalog_relational_page',['draft',0,20,'000999999',null,null,'name']);assert.equal(padded.total,1);assert.equal(padded.rows[0].id,1);
