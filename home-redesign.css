@@ -151,7 +151,7 @@
 
 /* Compact storefront composition: departments, main campaign and supporting tiles. */
 .home-redesign .home-showcase{display:grid;grid-template-columns:minmax(175px,1fr) minmax(0,3.25fr) minmax(210px,1.24fr);align-items:stretch;gap:10px;margin-top:14px;margin-bottom:0}
-.home-redesign .home-showcase .hero{height:clamp(295px,25vw,370px);min-width:0;border-radius:13px}
+.home-redesign .home-showcase .hero{height:auto;min-height:clamp(295px,25vw,370px);min-width:0;border-radius:13px}
 .home-redesign .home-showcase .hero-inner{width:100%;margin:0;padding:24px 0 24px 5%;height:100%}
 .home-redesign .home-showcase .hero-copy{width:49%;max-width:none}
 .home-redesign .home-showcase .hero h1{font-size:clamp(29px,2.65vw,48px);letter-spacing:-1.2px;line-height:1.02}
@@ -189,13 +189,13 @@
 .home-redesign .promo-action{display:inline-flex;align-items:center;gap:8px;background:var(--red);color:white;border-radius:6px;font-size:11px;font-weight:700;min-height:25px;padding:5px 8px;white-space:nowrap}
 .home-redesign .showcase-promo img{position:absolute;right:-11%;bottom:0;width:60%;height:96%;object-fit:contain;object-position:center bottom;z-index:-1;pointer-events:none}
 @media(min-width:1101px){.home-redesign header>.nav{display:none}}
-@media(max-width:1100px){.home-redesign .home-showcase{grid-template-columns:minmax(0,2.65fr) minmax(190px,1fr)}.home-redesign .showcase-sidebar{display:none}.home-redesign .home-showcase .hero{height:300px}.home-redesign .home-showcase .hero h1{font-size:clamp(28px,3.45vw,39px)}}
+@media(max-width:1100px){.home-redesign .home-showcase{grid-template-columns:minmax(0,2.65fr) minmax(190px,1fr)}.home-redesign .showcase-sidebar{display:none}.home-redesign .home-showcase .hero{height:auto;min-height:300px}.home-redesign .home-showcase .hero h1{font-size:clamp(28px,3.45vw,39px)}}
 @media(max-width:760px){.home-redesign .home-showcase{grid-template-columns:minmax(0,1fr);gap:9px;margin-top:9px}.home-redesign .showcase-promos{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto;min-height:135px}.home-redesign .showcase-promo{padding:12px 10px}.home-redesign .promo-copy{width:65%}.home-redesign .showcase-promo img{right:-13%;width:61%}.home-redesign .home-showcase .hero{height:300px}.home-redesign .home-showcase .hero h1{font-size:clamp(30px,4.8vw,40px)}}
 @media(max-width:560px){.home-redesign .home-showcase .hero{height:auto}.home-redesign .home-showcase .hero-inner{width:100%;padding:22px 18px;height:auto}.home-redesign .home-showcase .hero-copy{width:100%}.home-redesign .home-showcase .hero h1{font-size:clamp(29px,8vw,41px)}.home-redesign .home-showcase .hero-photo{width:100%;height:clamp(160px,46vw,250px)}.home-redesign .showcase-promos{min-height:135px}.home-redesign .promo-copy strong{font-size:clamp(15px,3.7vw,18px)}.home-redesign .promo-copy small{font-size:10px}.home-redesign .showcase-promo img{right:-11%;width:60%}.home-redesign .promo-action{padding:4px 6px;font-size:10px;gap:5px}}
 @media(max-width:375px){.home-redesign .categories .cat{height:77px;min-height:77px;padding:10px 7px}.home-redesign .categories .cat strong{font-size:11px;max-width:66%}.home-redesign .categories .category-art{right:-4%;width:44%;bottom:-5%}.home-redesign .showcase-promos{grid-template-columns:1fr;grid-template-rows:repeat(2,112px)}.home-redesign .promo-copy{width:65%}.home-redesign .showcase-promo img{right:1%;width:43%}}
 
 /* Expanded homepage merchandising; the real published catalog drives every shelf. */
-.home-redesign .home-merchandising{display:grid;gap:35px;padding:3px 0 42px}
+.home-redesign .home-merchandising{display:grid;grid-template-columns:minmax(0,1fr);gap:35px;padding:3px 0 42px}
 .home-redesign .merch-heading{display:flex;align-items:center;justify-content:space-between;gap:13px;margin-bottom:13px}
 .home-redesign .merch-heading h2{font-size:clamp(22px,1.8vw,29px);color:var(--dark-red);font-weight:800;letter-spacing:-.5px;line-height:1.15}
 .home-redesign .merch-heading .text-button{white-space:nowrap;font-size:13px;gap:7px}

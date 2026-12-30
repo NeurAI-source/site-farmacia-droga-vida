@@ -108,3 +108,47 @@ test('mobile homepage uses a compact hero and two-column offers without document
   expect(layout.flow).toBe('row');
   expect(layout.fits).toBe(true);
 });
+
+test('showcase aligns the hero and promotion cards without leaving blank space at responsive widths', async ({page}) => {
+  await page.goto('/');
+  await expect(page.locator('#products .product-card').first()).toBeVisible();
+  for(const width of [320,375,390,560,561,760,761,898,1024,1100,1101,1280,1440,1920]){
+    await page.setViewportSize({width,height:900});
+    const layout=await page.evaluate(()=>{
+      const box=selector=>document.querySelector(selector).getBoundingClientRect();
+      const hero=box('.home-showcase .hero'), promos=box('.showcase-promos'), sidebar=box('.showcase-sidebar'), showcase=box('.home-showcase'), heading=box('.category-band h2'), title=box('#hero-title'), button=box('.hero-copy .button');
+      const cards=[...document.querySelectorAll('.showcase-promo')].map(card=>card.getBoundingClientRect());
+      return {hero:hero.height,promos:promos.height,aligned:Math.abs(hero.bottom-promos.bottom),topAligned:Math.abs(hero.top-promos.top),sidebarAligned:sidebar.height===0||Math.abs(hero.bottom-sidebar.bottom)<=2,gap:promos.top-hero.bottom,afterGap:heading.top-showcase.bottom,copyFits:title.top>=hero.top&&button.bottom<=hero.bottom+1,contentFits:cards.every((card,i)=>{const copy=document.querySelectorAll('.promo-copy')[i].getBoundingClientRect();return copy.top>=card.top-1&&copy.bottom<=card.bottom+1&&copy.right<=card.right+1}),fits:document.documentElement.scrollWidth<=innerWidth+2};
+    });
+    expect.soft(layout.fits,`horizontal overflow at ${width}`).toBe(true);
+    expect.soft(layout.copyFits,`hero CTA clipped at ${width}`).toBe(true);
+    expect.soft(layout.contentFits,`promotion content clipped at ${width}`).toBe(true);
+    expect.soft(layout.afterGap,`gap above categories at ${width}`).toBeLessThanOrEqual(20);
+    if(width>760){
+      expect.soft(layout.topAligned,`top edges at ${width}`).toBeLessThanOrEqual(2);
+      expect.soft(layout.aligned,`bottom edges at ${width}`).toBeLessThanOrEqual(2);
+      expect.soft(layout.sidebarAligned,`sidebar bottom at ${width}`).toBe(true);
+    }else{
+      expect.soft(layout.gap,`gap after hero at ${width}`).toBeGreaterThanOrEqual(0);
+      expect.soft(layout.gap,`gap after hero at ${width}`).toBeLessThanOrEqual(12);
+      if(width<=560)expect.soft(layout.hero,`mobile hero at ${width}`).toBeLessThan(300);
+    }
+  }
+});
+
+test('showcase grows with departments loaded from the catalog and keeps the three columns aligned', async ({page}) => {
+  const base=JSON.parse(readFileSync(new URL('../../catalog.json',import.meta.url),'utf8'));
+  const more=Array.from({length:4},(_,i)=>({name:'Departamento '+(i+1),active:true,subcategories:[]}));
+  await page.route('**/catalog.json*',route=>route.fulfill({json:{...base,categories:[...base.categories,...more]}}));
+  await page.route('**/public-config.js',route=>route.fulfill({contentType:'text/javascript',body:'export const config={url:"",key:""};'}));
+  await page.setViewportSize({width:1280,height:900});
+  await page.goto('/');
+  await expect(page.locator('.showcase-sidebar').getByRole('link',{name:'Departamento 4',exact:true})).toBeVisible();
+  const layout=await page.evaluate(()=>{
+    const rect=s=>document.querySelector(s).getBoundingClientRect();
+    const hero=rect('.home-showcase .hero'), sidebar=rect('.showcase-sidebar'), promos=rect('.showcase-promos');
+    return {hero:hero.bottom,sidebar:sidebar.bottom,promos:promos.bottom};
+  });
+  expect(Math.abs(layout.hero-layout.sidebar)).toBeLessThanOrEqual(2);
+  expect(Math.abs(layout.hero-layout.promos)).toBeLessThanOrEqual(2);
+});
