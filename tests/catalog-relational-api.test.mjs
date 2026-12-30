@@ -167,3 +167,23 @@ test('bounded batch writes are atomic, idempotent, patch only selected IDs and p
  assert.equal((await call(db,'catalog_relational_admin_meta',[])).metadata.expandedProductPage,false);
  }finally{await db.close();}
 });
+
+test('registration context is bounded, canonical identity and similar name search, atomic receipt',async()=>{
+ const db=await fixture();try{
+ await db.exec("create table public.registration_batches(id uuid primary key,actor_id uuid,request jsonb,version bigint,report jsonb);grant select,insert on public.registration_batches to service_role;");
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230162500_catalog_relational_registration.sql',import.meta.url),'utf8'));
+ await call(db,'catalog_relational_seal',['draft',1551]);
+ await db.exec(`update public.team_members set role='admin' where user_id='${actor}'`);
+ await db.exec('set role service_role');
+ const context=await call(db,'catalog_relational_registration_context',[[{name:'Produto 002',shortCode:'000999999',ean:'',trier:{id:'external'}}],[7]]);
+ assert.ok(context.rows.some(r=>r.produto.id===1));assert.ok(context.rows.some(r=>r.produto.id===2));assert.ok(context.rows.some(r=>r.produto.id===7));assert.ok(context.rows.length<10);
+ assert.equal(context.nextId,81);assert.equal(context.nextVariantId,1000002);
+ const rid=crypto.randomUUID(),p={...products[2],id:81,shortCode:'888888',ean:'7899000000000'},request={action:'relational-registration-commit',choices:[{code:'888888'}]};
+ const args=[actor,1551,rid,[{operation:'insert',id:null,expectedRevision:null,product:p}],null,request,[{code:'888888',status:'created',productId:81}]];
+ const saved=await call(db,'catalog_relational_registration_commit',args);assert.equal(saved.version,1552);assert.deepEqual(await call(db,'catalog_relational_registration_commit',args),saved);
+ assert.equal((await call(db,'catalog_relational_detail',['draft',81])).produto.imageUrl,p.imageUrl);
+ await assert.rejects(()=>call(db,'catalog_relational_registration_commit',[actor,1552,crypto.randomUUID(),[{operation:'insert',id:null,expectedRevision:null,product:{...p,id:82,shortCode:'888889',ean:'7899000000001'}}],null,request,[{code:'888889',status:'created',productId:999}]]),/relatório/i);
+ assert.equal(await call(db,'catalog_relational_detail',['draft',82]),null);
+ await db.exec('set role authenticated');await assert.rejects(()=>call(db,'catalog_relational_registration_context',[[],[]]),/permission denied/);
+ }finally{await db.close();}
+});

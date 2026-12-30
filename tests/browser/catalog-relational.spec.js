@@ -5,18 +5,23 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  const actor='11111111-1111-4111-8111-111111111111';
  const user={id:actor,email:'editor@example.test',role:'authenticated',aud:'authenticated'},token='e30.'+Buffer.from(JSON.stringify({sub:actor,role:'authenticated',aal:'aal2',exp:4102444800})).toString('base64url')+'.test';
  const products=Array.from({length:123},(_,i)=>({...original.products[0],id:i+1,name:'Produto '+String(i+1).padStart(3,'0'),shortCode:String(i+1),ean:'',variants:[],content:{description:'Descrição preservada'},custom:{keep:true}}));
- const calls=[],legacy=[];
+ const calls=[],legacy=[];const source={shortCode:'888888',externalId:'sku888888',ean:'7891234567890',name:'SHAMPOO DOVE 250ML',priceCents:2000,stockQuantity:5,active:true,discountStatus:'checked',fetchedAt:'2026-12-30T12:00:00Z'};
  const row=p=>({id:p.id,nome:p.name,marca:p.brand,categoria:p.category,subcategoria:p.subcategory,preco_centavos:p.priceCents,old_price_cents:p.oldPriceCents,estoque:p.stockQuantity,imagem_url:p.imageUrl,ativo:p.active,codigo_reduzido:p.shortCode,variant_count:p.variants.length,detalhe:p.detail,row_revision:1});
  await page.route('**/public-config.js',r=>r.fulfill({contentType:'text/javascript',body:'export const config={url:"https://relational-test.supabase.co",key:"sb_publishable_test",relationalPreview:true};'}));
  await page.addInitScript(({user,token})=>localStorage.setItem('sb-relational-test-auth-token',JSON.stringify({access_token:token,refresh_token:'test',expires_at:4102444800,token_type:'bearer',user})),{user,token});
  await page.route('https://relational-test.supabase.co/**',async r=>{
    const url=new URL(r.request().url());let data={};
    if(url.pathname.endsWith('/user'))data=user;
-   else if(url.pathname.includes('/team_members'))data={role:'editor',active:true};
+   else if(url.pathname.includes('/team_members'))data={role:'admin',active:true};
    else if(url.pathname.includes('/catalog_draft')||url.pathname.includes('/save_catalog')){legacy.push(url.pathname);return r.fulfill({status:500,json:{error:'Legacy blocked'}});}
+   else if(url.pathname.endsWith('/trier-api')){
+     const b=r.request().postDataJSON();data={rows:[source],nextOffset:1,hasMore:false,previewId:'fixture'};
+   }
    else if(url.pathname.endsWith('/admin-api')){
      const b=r.request().postDataJSON();calls.push(b);
      if(b.action==='relational-catalog-meta')data={sealed:true,version:1551,metadata:{categories:original.categories},total:products.length,active:products.length,offers:0,category_counts:{},recent:products.slice(0,5).map(row)};
+     else if(b.action==='relational-registration-context')data={version:1551,categories:original.categories,brands:['Dove'],products:[]};
+     else if(b.action==='relational-registration-commit')data={version:1555,completed:true,report:[{status:'created',productId:125}]};
      else if(b.action==='relational-catalog-page'){const p=products.filter(p=>p.name.toLowerCase().includes(b.search.toLowerCase()));data={total:p.length,rows:p.slice(b.offset,b.offset+b.limit).map(row)};}
      else if(b.action==='relational-catalog-detail'){data={revision:1,produto:products.find(p=>p.id===b.id)};}
      else if(b.action==='relational-catalog-batch'){
@@ -65,5 +70,16 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  await expect(page.locator('[data-rel-feedback]')).toContainText('Status atualizado');
  const batch=calls.find(c=>c.action==='relational-catalog-batch');expect(batch.operations).toEqual([{operation:'patch',id:3,expectedRevision:1,patch:{active:false}}]);
  expect(products.find(p=>p.id===3).active).toBe(false);
+ await page.locator('[data-view="registration"]').click();
+ await page.locator('#registration-view [name="query"]').fill('888888');
+ await page.getByRole('button',{name:'Consultar Trier',exact:true}).click();
+ await expect(page.locator('[data-results]')).toContainText('SHAMPOO DOVE');
+ await page.locator('[data-select="888888"]').check();
+ await page.getByRole('button',{name:'Revisar selecionados',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Revisar importação da Trier'})).toBeVisible();
+ await page.getByRole('button',{name:'Confirmar importação no rascunho',exact:true}).click();
+ await expect(page.locator('[data-import-status]')).toContainText('1 itens salvos');
+ const imp=calls.find(c=>c.action==='relational-registration-commit');expect(imp.choices.length).toBe(1);expect(imp.previewId).toBe('fixture');expect(imp.products).toBeUndefined();
+ expect(calls.filter(c=>c.action==='relational-registration-context').every(c=>c.rows.length<=30)).toBe(true);
  expect(legacy).toEqual([]);
 });

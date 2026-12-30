@@ -6,6 +6,7 @@ import { uploadProductImage } from './product-image.js';
 import { checked, dispatchNext, neuraiAction, requestPublication } from './publication.js';
 import { accessAction, accessActions } from './access.js';
 import { registrationAction, registrationActions } from './registration.js';
+import { relationalRegistrationAction, relationalRegistrationActions } from './registration-relational.js';
 import { photoSourceAction, photoActions } from './photo-sources.js';
 import { readJson, verifiedSession, panelQuota, RequestLimitError } from '../security.js';
 import { relationalCatalogAction, relationalCatalogActions } from './catalog-relational.js';
@@ -43,6 +44,11 @@ Deno.serve(async req => {
       if(env('CATALOG_RELATIONAL_STAGING_ENABLED')!=='true')return reply({error:'Catálogo relacional ainda não ativado.'},403);
       try{return reply(await relationalCatalogAction({body,db,user,role:member.role}));}
       catch(error){return reply({error:error instanceof Error?error.message:'Não foi possível concluir.'},409);}
+    }
+    if(relationalRegistrationActions.includes(body.action)){
+      if(env('CATALOG_RELATIONAL_STAGING_ENABLED')!=='true')return reply({error:'Catálogo relacional ainda não ativado.'},403);
+      try{return reply(await relationalRegistrationAction({body,db,user,role:member.role}));}
+      catch(error){return reply({error:error instanceof Error?error.message:'Não foi possível importar.'},409);}
     }
     if(photoActions.includes(body.action))return reply(await photoSourceAction({body,db,user,role:member.role,env}));
     if(registrationActions.includes(body.action)){

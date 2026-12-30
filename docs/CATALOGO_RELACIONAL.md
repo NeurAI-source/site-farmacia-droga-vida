@@ -83,3 +83,9 @@ O build com `CATALOG_RELATIONAL_PREVIEW=1` usa o mesmo painel e editor existente
 - Painel de prévia: seleção restrita à página de 50; ativar/inativar envia apenas IDs, revisões e status. Se rede falhar, seleção e ID de lote permanecem para recuperação. Configuração da página individual grava somente metadados. O restante do rascunho permanece intacto.
 - Backup V3 inclui também `catalog_relational_batches`; recuperação V3 legada segue compatível. Testes SQL/Node completos passaram com 281 testes; a concorrência de execução dos testes foi limitada a 2 para evitar encerramentos de processos PGlite por memória no ambiente local. Chrome desktop/mobile confirmou operação em lote sem chamadas ao catálogo antigo.
 - Ainda não habilitar produção: importação Trier revisada, preço/reversão, fotos, categorias/organização, exportação e histórico paginado precisam concluir e ser verificados juntos.
+
+### Etapa 8 — importação revisada da Trier
+- Em cópia selada, a busca do cadastro inteligente compara somente até 30 candidatos por chamada, com índices de identidade e tokens de nome; nenhuma lista completa de produtos é enviada. Correspondências numerosas/volumosas exigem reduzir o lote, nunca são descartadas em silêncio.
+- O servidor confirma a prévia privada da Trier, autor, validade, versão, correspondências e IDs; aloca IDs e posições estáveis. Nome, classificação, estoque e preço obedecem às regras existentes. Novos cadastros continuam inativos até foto aprovada.
+- Um commit atômico de até 30 alterações e categorias relacionadas preserva os recibos em `registration_batches`, com recuperação idempotente e histórico por produto. O painel de prévia tem o fluxo de importação real, busca de alvo paginada e confirmação separada.
+- A revisão inteligente global e o agente automático ainda são etapas separadas. Nenhuma consulta externa real à Trier ou escrita em produção foi realizada nos testes.
