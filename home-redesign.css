@@ -470,12 +470,39 @@
   .home-redesign .merch-track { grid-auto-columns: calc((100% - 9px)/2); align-items: start; }
 }
 
-/* A card without a variant selector is content-sized, not stretched by a neighboring size grid. */
+/* Keep single-product content compact while the card border aligns with its row. */
 .home-redesign .product-grid .product-card.product-card--single,
 .home-redesign .merch-track .product-card.product-card--single {
   min-height: 0;
-  align-self: start;
+  align-self: stretch;
 }
 .home-redesign .product-card.product-card--single .product-card-actions {
   margin-top: 5px;
 }
+
+/* Compact clothing sizes in product cards only. Full counts, availability
+   and restrictions remain in the size picker and accessible labels. */
+.home-redesign .catalog.is-home .product-grid,
+.home-redesign .product-grid,
+.home-redesign .merch-track {
+  align-items: stretch;
+}
+.home-redesign .product-card .dv-size-compact .dv-stock-grid {
+  grid-template-columns: repeat(auto-fit,minmax(24px,1fr));
+  gap: 3px;
+}
+.home-redesign .product-card .dv-size-compact .dv-stock-chip {
+  gap: 1px;
+  padding: 3px 1px;
+  min-height: 34px;
+  border-radius: 6px;
+  line-height: 1.1;
+}
+.home-redesign .product-card .dv-size-compact .dv-stock-chip strong { font-size: 11px; }
+.home-redesign .product-card .dv-size-compact .dv-stock-detail-count,
+.home-redesign .product-card .dv-size-compact .dv-stock-chip .dv-stock-notice { display: none; }
+.home-redesign .product-card .dv-size-compact .dv-stock-mini-count[hidden] { display: block !important; font-size: 10px; }
+.home-redesign .product-card:has(.dv-size-compact) .product-card-actions { margin-top: 5px; }
+
+/* The compact stock row already conveys that the product has size options. */
+.home-redesign .product-card:has(.dv-size-compact) .product-detail { display: none; }
