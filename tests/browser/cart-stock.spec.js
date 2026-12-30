@@ -181,3 +181,30 @@ test('shade drawer remains in the viewport, with scrollable colors and correct s
  expect(state.writes).toBe(0);
 });
 
+
+test('cards without size variants keep price and add button immediately below availability',async({page})=>{
+ const state=await setup(page);
+ const single=state.catalog.products.find(p=>p.id===8001),sized=state.catalog.products.find(p=>p.id===8002);
+ sized.category=single.category;sized.subcategory=single.subcategory;
+ for(const width of [1280,900,390,320]){
+   await page.setViewportSize({width,height:900});
+   for(const path of ['/',`/categoria.html?categoria=${encodeURIComponent(single.category)}`]){
+     await page.goto(path);
+     const card=page.locator('#products .product-card').filter({has:page.locator('[data-add="8001"]')});
+     const variantCard=page.locator('#products .product-card').filter({has:page.locator('[data-add="8002"]')});
+     await expect(card).toContainText('2 unidades disponíveis');
+     await expect(variantCard.locator('[data-stock-size="M"]')).toContainText('8 pac.');
+     const geometry=await card.evaluate(el=>{
+       const stock=el.querySelector('.dv-product-stock').getBoundingClientRect(),actions=el.querySelector('.product-card-actions').getBoundingClientRect(),card=el.getBoundingClientRect(),price=el.querySelector('.product-price').getBoundingClientRect(),button=el.querySelector('.add-button').getBoundingClientRect();
+       return {gap:actions.top-stock.bottom,bottom:card.bottom-actions.bottom,priceFits:price.left>=card.left&&price.right<=card.right+1,buttonFits:button.left>=card.left&&button.right<=card.right+1};
+     });
+     expect.soft(geometry.gap,`stock to price at ${width} ${path}`).toBeLessThanOrEqual(12);
+     expect.soft(geometry.bottom,`empty bottom at ${width} ${path}`).toBeLessThanOrEqual(22);
+     expect.soft(geometry.priceFits,`price at ${width} ${path}`).toBe(true);
+     expect.soft(geometry.buttonFits,`button at ${width} ${path}`).toBe(true);
+     await expect(card.locator('[data-add="8001"]')).toHaveText(/Adicionar/);
+     await expect(variantCard.locator('[data-add="8002"]')).toHaveText(/Escolher tamanho/);
+   }
+ }
+ expect(state.writes).toBe(0);
+});

@@ -109,7 +109,7 @@ function syncShadeDrawer(p) {
 function productCard(p) {
   const discount = priceInfo(p).discount;
   const categoryLabel = p.subcategory ? `${p.category === 'Perfumaria e Cuidados Pessoais' ? 'Cuidados pessoais' : p.category} · ${p.subcategory}` : (p.category === 'Perfumaria e Cuidados Pessoais' ? 'Cuidados pessoais' : p.category);
-  return `<article class="product-card"><button class="favorite" data-favorite="${p.id}" aria-label="${favorites.includes(p.id)?'Remover':'Adicionar'} ${escape(p.name)} ${favorites.includes(p.id)?'dos':'aos'} favoritos" aria-pressed="${favorites.includes(p.id)}">${icon('heart')}</button><button class="product-image" data-detail="${p.id}" aria-label="Ver detalhes de ${escape(p.name)}"><img src="${escape(productThumbnail(p.imageUrl))}" alt="${escape(p.name)}" loading="lazy" width="180" height="180"></button><div class="product-card-body">${discount ? `<span class="offer-badge" aria-label="Desconto de ${discount}%">OFERTA</span>`:''}${photoCredit(p)}<p class="product-category${p.subcategory==='Nutracêuticos'?' product-category--nutra':''}">${escape(categoryLabel)}</p><h3><button data-detail="${p.id}">${escape(p.name)}</button></h3><p class="product-detail">${escape(p.variants.length ? (isShade(p)?'Escolha sua cor':'Vários tamanhos disponíveis') : p.detail)}</p>${isShade(p)&&p.variants.length?shadeCardStock(p):stockMarkup(p,{selectable:true})}<div class="product-card-actions"><div class="product-price">${priceHtml(p)}</div><button class="add-button" data-add="${p.id}">${icon('cart')} ${p.variants.length ? (isShade(p)?'Escolher tonalidade':'Escolher tamanho'):'Adicionar'}</button></div></div></article>`;
+  return `<article class="product-card${p.variants.length?'':' product-card--single'}"><button class="favorite" data-favorite="${p.id}" aria-label="${favorites.includes(p.id)?'Remover':'Adicionar'} ${escape(p.name)} ${favorites.includes(p.id)?'dos':'aos'} favoritos" aria-pressed="${favorites.includes(p.id)}">${icon('heart')}</button><button class="product-image" data-detail="${p.id}" aria-label="Ver detalhes de ${escape(p.name)}"><img src="${escape(productThumbnail(p.imageUrl))}" alt="${escape(p.name)}" loading="lazy" width="180" height="180"></button><div class="product-card-body">${discount ? `<span class="offer-badge" aria-label="Desconto de ${discount}%">OFERTA</span>`:''}${photoCredit(p)}<p class="product-category${p.subcategory==='Nutracêuticos'?' product-category--nutra':''}">${escape(categoryLabel)}</p><h3><button data-detail="${p.id}">${escape(p.name)}</button></h3><p class="product-detail">${escape(p.variants.length ? (isShade(p)?'Escolha sua cor':'Vários tamanhos disponíveis') : p.detail)}</p>${isShade(p)&&p.variants.length?shadeCardStock(p):stockMarkup(p,{selectable:true})}<div class="product-card-actions"><div class="product-price">${priceHtml(p)}</div><button class="add-button" data-add="${p.id}">${icon('cart')} ${p.variants.length ? (isShade(p)?'Escolher tonalidade':'Escolher tamanho'):'Adicionar'}</button></div></div></article>`;
 }
 function renderHomeMerchandising(){
   const host=$('#home-merchandising');if(!host)return;
@@ -197,6 +197,8 @@ if(categoryPage)window.addEventListener('popstate',()=>{
 });
 
 const categoryToggle = $('#category-toggle'), categoryMenu = $('#category-menu');
+const allCategoriesTrigger=$('#show-all-categories'),allCategoriesDialog=$('#all-categories-dialog'),allCategoriesGrid=$('#all-categories-grid');
+allCategoriesTrigger?.addEventListener('click',()=>openDialog(allCategoriesDialog));
 let categoryCloseTimer, categoryPointerType = '';
 function setCategoryMenu(open) {
   clearTimeout(categoryCloseTimer);
@@ -251,9 +253,12 @@ function renderCategoryMenu() {
   const activeCategories = categories.filter(item => item.active !== false).map(item => item.name);
   const label = name => name === 'Todos' ? 'Todos os produtos' : name === 'Perfumaria e Cuidados Pessoais' ? 'Beleza e cuidados' : name;
   categoryMenu.innerHTML = ['Todos', ...activeCategories].map(name => `<a href="${escape(categoryHref(name))}" data-category="${escape(name)}"${name === category && categoryPage?' aria-current="page"':''}>${escape(label(name))}</a>`).join('');
-  const sidebar=$('.home-showcase .showcase-sidebar');
-  if(sidebar) for(const name of activeCategories) if(![...sidebar.querySelectorAll('[data-category]')].some(el=>el.dataset.category===name)) {
-    const link=document.createElement('a');link.href=categoryHref(name);link.dataset.category=name;link.innerHTML=icon('tag')+'<span>'+escape(label(name))+'</span>';sidebar.insertBefore(link,sidebar.querySelector('.showcase-offers'));
+  if(allCategoriesGrid){
+    const tones={medicine:'pill',beauty:'bottle',baby:'baby',vitamins:'leaf',health:'heart'};
+    allCategoriesGrid.innerHTML=['Todos',...activeCategories].map(name=>{
+      const item=categoryPresentation(name),glyph=name==='Todos'?'menu':tones[item.tone]||'tag';
+      return `<a href="${escape(categoryHref(name))}" data-category="${escape(name)}" class="all-category-tile${name==='Todos'?' all-category-first':''}"><span class="all-category-icon">${icon(glyph)}</span><strong>${escape(label(name))}</strong><span class="all-category-arrow">${icon('arrow')}</span></a>`;
+    }).join('');
   }
 }
 document.addEventListener('click', event => {
