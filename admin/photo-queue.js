@@ -80,5 +80,5 @@ export function mountPhotoQueue({getCatalog,getVersion,reload,save,upload,action
   }catch(e){status(`Operação não confirmada: ${e.message} A fila e os uploads confirmados foram preservados para uma tentativa segura.`);}finally{busy=false;draw();}}
  $('[data-find]').onclick=()=>find();$('[data-prepare]').onclick=prepare;$('[data-attach]').onclick=attach;$('[data-audit]').onclick=auditPhotos;$('[data-photo-filter]').onchange=()=>relational?loadPage(1):draw();
  $('[data-photo-history]').onclick=()=>setView('registration-review');
- return {show:()=>relational?loadPage(photoPage):draw(),enable:m=>{member=m;},find,prepare,attach,audit:auditPhotos,isBusy:()=>busy,open(){setView('photos');draw();}};
+ return {show:()=>relational?loadPage(photoPage):draw(),enable:m=>{member=m;},find,prepare,attach,audit:auditPhotos,isBusy:()=>busy,open(){const result=setView('photos');if(!relational)draw();return result;}};
 }

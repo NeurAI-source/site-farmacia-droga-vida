@@ -103,3 +103,8 @@ O build com `CATALOG_RELATIONAL_PREVIEW=1` usa o mesmo painel e editor existente
 ### Etapa 11 — histórico e exportação
 - Histórico e cópias publicadas paginados: até 20 produtos/alterações, incluindo produtos removidos, novos e comparação com a versão publicada anterior. Snapshots novos usam linhas; snapshots legados são consultados no servidor, sem transferir o JSON inteiro.
 - Exportação explícita de uma cópia JSON local, com versão fixada, até 100 produtos por chamada e limite de 1,2 MB por página. Qualquer alteração concorrente ou lacuna interrompe o download. Nenhuma escrita/publicação ocorre ao exportar.
+
+### Etapas 12 e 13 — organização, revisão e cadastro automático
+- Organização em páginas reais de 50; regras de classificação existentes, bloqueios manuais e revisão de sugestões mantidos. Mudanças de nome/remoção transferem lotes de até 50 antes de remover a categoria anterior; a guarda SQL impede remoção prematura de categoria/subcategoria referenciada. Histórico leve paginado, reversão individual conferida.
+- Revisão inteligente em páginas de 10 produtos: o cache Trier só contém os IDs dessa página e a filial 2; duplicidades são consultadas por índices, inclusive contra produtos de outras páginas. Aplicação e ignorar pendências são patches por produto/revisão.
+- Cadastro automático usa contexto limitado por consulta, compara identidades antes de sugerir novos itens e prepara 10/30/50/100 candidatos em sublotes revisados de até 30. Nenhuma importação, foto ou classificação pendente é publicada automaticamente.

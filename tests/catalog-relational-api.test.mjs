@@ -238,3 +238,32 @@ test('publication review pages products and removed/changed rows; explicit expor
  await assert.rejects(()=>call(db,'catalog_relational_export_page',[1551,50,50]),/Conflito/i);
  }finally{await db.close();}
 });
+
+test('category metadata changes reject removal of referenced category/subcategory; pages preserve locked choices',async()=>{
+ const db=await fixture();try{
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230163600_catalog_relational_categories.sql',import.meta.url),'utf8'));
+ await call(db,'catalog_relational_seal',['draft',1551]);
+ const category=products[0].category,cat=base.categories.find(c=>c.name===category);
+ const meta=await call(db,'catalog_relational_admin_meta',[]);
+ const p=await call(db,'catalog_relational_category_page',[0,30,category,false]);assert.equal(p.total,80);assert.equal(p.rows.length,30);assert.ok(!('content' in p.rows[0].produto));
+ await assert.rejects(()=>call(db,'catalog_relational_batch',[actor,1551,crypto.randomUUID(),[],{categories:meta.metadata.categories.filter(c=>c.name!==category)}]),/categoria/i);
+ const newCat={...cat,id:99999,name:'Novo departamento'};
+ const add=await call(db,'catalog_relational_batch',[actor,1551,crypto.randomUUID(),[],{categories:[...meta.metadata.categories,newCat]}]);
+ const move=await call(db,'catalog_relational_batch',[actor,add.version,crypto.randomUUID(),p.rows.map(r=>({operation:'patch',id:r.produto.id,expectedRevision:r.revision,patch:{category:newCat.name,classification:{locked:true,source:'manual'}}})),null]);
+ const left=await call(db,'catalog_relational_category_page',[0,30,category,false]);assert.equal(left.total,50);
+ const hist=await call(db,'catalog_relational_category_history',[0,20]);assert.equal(hist.rows.length,20);assert.equal(hist.rows[0].after.category,newCat.name);
+ assert.equal((await call(db,'catalog_relational_detail',['draft',1])).produto.imageUrl,products[0].imageUrl);
+ }finally{await db.close();}
+});
+
+test('review pages return only selected products and store-2 cache; history details by ID',async()=>{
+ const db=await fixture();try{
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230163800_catalog_relational_review.sql',import.meta.url),'utf8'));
+ await call(db,'catalog_relational_seal',['draft',1551]);
+ await db.exec("insert into public.trier_inventory(product_id,variant_id,store_id,trier_reduced_code,stock_quantity) values (1,1000001,'2','999999',1),(20,0,'2','20',10),(2,0,'1','2',9)");
+ const r=await call(db,'catalog_relational_review_page',[0,10]);assert.equal(r.total,80);assert.equal(r.rows.length,10);assert.deepEqual(r.inventory.map(v=>v.product_id),[1]);assert.equal(r.version,1551);
+ await call(db,'catalog_relational_write',[actor,'update',1,1,{...products[0],name:'Revisto'},crypto.randomUUID()]);
+ const hist=await call(db,'catalog_relational_registration_history_page',[0,20]);assert.equal(hist.rows.length,1);assert.ok(!('after_product' in hist.rows[0]));
+ const detail=await call(db,'catalog_relational_registration_history_detail',[hist.rows[0].id]);assert.equal(detail.after_product.name,'Revisto');assert.equal(detail.before_product.imageUrl,products[0].imageUrl);
+ }finally{await db.close();}
+});

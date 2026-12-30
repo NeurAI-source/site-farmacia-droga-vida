@@ -107,21 +107,21 @@ export function buildRegistration(catalog,rows,choices,now=new Date().toISOStrin
   }
   return {catalog:next,report};
 }
-export function reviewRegistration(catalog,inventory=[],now=Date.now()) {
+export function reviewRegistration(catalog,inventory=[],now=Date.now(),context=null) {
   return catalog.products.flatMap(p=>{
     const issues=[];const add=(key,label)=>{if(!p.reviewIgnores?.some(i=>i.key===key&&i.fingerprint===JSON.stringify([p.name,p.brand,p.category,p.subcategory,p.imageUrl,p.shortCode,p.ean,p.variants])))issues.push({key,label});};
     if(p.imagePending||!p.imageUrl||p.imageUrl===PENDING_IMAGE)add('image','Pendente de foto real');
     if(!p.category||!p.subcategory)add('category','Categoria ou subcategoria incompleta');
-    const proposed=suggestRegistration(p,catalog.categories,catalog.products.map(p=>p.brand));
+    const proposed=suggestRegistration(p,catalog.categories,context?.brands??catalog.products.map(p=>p.brand));
     if(!p.brand||proposed.brand&&words(proposed.brand)!==words(p.brand))add('brand','Marca para revisar');if(!p.detail)add('detail','Apresentação incompleta');
     for(const v of p.variants.length?p.variants:[p])if(!/^\d{1,12}$/.test(v.shortCode||''))add('code','Código Trier ausente ou inválido');
     if(p.variants.some(v=>!v.shortCode||!v.size||!v.packageQuantity||v.trier?.code&&codeKey(v.shortCode)!==codeKey(v.trier.code)))add('variants','Variação incompleta');
-    if(findDuplicates(p,catalog.products,p.id).length)add('duplicate','Possível duplicado: confira os identificadores');
+    if(findDuplicates(p,context?.products??catalog.products,p.id).length)add('duplicate','Possível duplicado: confira os identificadores');
     const linked=inventory.filter(r=>r.product_id===p.id);
     const identities=(p.variants.length?p.variants:[p]).filter(v=>/^\d{1,12}$/.test(v.shortCode||''));
     if(identities.some(v=>!linked.some(r=>(r.variant_id||0)===(v===p?0:v.id)&&(!r.trier_reduced_code||codeKey(r.trier_reduced_code)===codeKey(v.shortCode))&&Number.isFinite(Date.parse(r.last_trier_sync_at))&&now-Date.parse(r.last_trier_sync_at)<=3600000)))add('sync','Sincronização ausente, antiga ou apresentação sem vínculo');
     if(linked.some(r=>r.external_status==='invalid'||r.external_status==='error'))add('sync-error','Falha no item sincronizado: conferir integração');
-    return issues.length?[{id:p.id,name:p.name,issues,suggestion:suggestRegistration(p,catalog.categories,catalog.products.map(p=>p.brand))}]:[];
+    return issues.length?[{id:p.id,name:p.name,issues,suggestion:suggestRegistration(p,catalog.categories,context?.brands??catalog.products.map(p=>p.brand))}]:[];
   });
 }
 export function sortRegistrationProducts(products,by='brand') {

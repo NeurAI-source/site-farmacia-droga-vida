@@ -141,3 +141,9 @@ test('relational registration allocates authoritative IDs from bounded context a
  await assert.rejects(()=>relationalRegistrationAction({body:requested,db,user:{id:actor},role:'editor'}),/administradores/);
  await assert.rejects(()=>relationalRegistrationAction({body:{...requested,version:499},db,user:{id:actor},role:'admin'}),/mudou/);
 });
+
+test('page review can detect an exact duplicate outside the selected page',()=>{
+ const p=buildRegistration(small(),[row()],[{code:'123',mode:'new'}]).catalog.products[0];
+ const issues=reviewRegistration({...small(),products:[p]},[],Date.now(),{brands:['Dove'],products:[p,{...p,id:p.id+1}]});
+ assert.equal(issues.length,1);assert.ok(issues[0].issues.some(i=>i.key==='duplicate'));
+});

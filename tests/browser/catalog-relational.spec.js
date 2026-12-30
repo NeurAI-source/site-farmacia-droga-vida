@@ -5,7 +5,7 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  const actor='11111111-1111-4111-8111-111111111111';
  const user={id:actor,email:'editor@example.test',role:'authenticated',aud:'authenticated'},token='e30.'+Buffer.from(JSON.stringify({sub:actor,role:'authenticated',aal:'aal2',exp:4102444800})).toString('base64url')+'.test';
  const products=Array.from({length:123},(_,i)=>({...original.products[0],id:i+1,name:'Produto '+String(i+1).padStart(3,'0'),shortCode:String(i+1),ean:'',variants:[],content:{description:'Descrição preservada'},custom:{keep:true}}));
- const calls=[],legacy=[];const source={shortCode:'888888',externalId:'sku888888',ean:'7891234567890',name:'SHAMPOO DOVE 250ML',priceCents:2000,stockQuantity:5,active:true,discountStatus:'checked',fetchedAt:'2026-12-30T12:00:00Z'};
+ let cats=original.categories;const calls=[],legacy=[];const source={shortCode:'888888',externalId:'sku888888',ean:'7891234567890',name:'SHAMPOO DOVE 250ML',priceCents:2000,stockQuantity:5,active:true,discountStatus:'checked',fetchedAt:'2026-12-30T12:00:00Z'};
  const row=p=>({id:p.id,nome:p.name,marca:p.brand,categoria:p.category,subcategoria:p.subcategory,preco_centavos:p.priceCents,old_price_cents:p.oldPriceCents,estoque:p.stockQuantity,imagem_url:p.imageUrl,ativo:p.active,codigo_reduzido:p.shortCode,variant_count:p.variants.length,detalhe:p.detail,row_revision:1});
  await page.route('**/public-config.js',r=>r.fulfill({contentType:'text/javascript',body:'export const config={url:"https://relational-test.supabase.co",key:"sb_publishable_test",relationalPreview:true};'}));
  await page.addInitScript(({user,token})=>localStorage.setItem('sb-relational-test-auth-token',JSON.stringify({access_token:token,refresh_token:'test',expires_at:4102444800,token_type:'bearer',user})),{user,token});
@@ -20,7 +20,11 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
    else if(url.pathname.endsWith('/admin-api')&&url.searchParams.get('action')==='upload-product-image'){data={url:'https://relational-test.supabase.co/storage/v1/object/public/product-images/fixture/new.png'};}
    else if(url.pathname.endsWith('/admin-api')){
      const b=r.request().postDataJSON();calls.push(b);
-     if(b.action==='relational-catalog-meta')data={sealed:true,version:1551,metadata:{categories:original.categories},total:products.length,active:products.length,offers:0,category_counts:{},recent:products.slice(0,5).map(row)};
+     if(b.action==='relational-catalog-meta')data={sealed:true,version:1551,metadata:{categories:cats},total:products.length,active:products.length,offers:0,category_counts:{},recent:products.slice(0,5).map(row)};
+     else if(b.action==='relational-registration-review')data={version:1551,total:products.length,rows:products.slice(b.offset,b.offset+b.limit).map(p=>({produto:p,revision:1})),brands:['Dove'],issues:[{id:products[b.offset].id,name:products[b.offset].name,issues:[{key:'detail',label:'Apresentação incompleta'}],suggestion:{brand:'Dove'}}]};
+     else if(b.action==='relational-registration-history')data={total:1,rows:[{id:1,name:'Produto 001',catalog_version:1551,created_at:'2026-12-30T12:00:00Z'}]};
+     else if(b.action==='relational-registration-history-detail')data={before_product:{name:'Antes'},after_product:{name:'Depois'}};
+     else if(b.action==='relational-category-page')data={version:1551,total:products.length,rows:products.slice(b.offset,b.offset+b.limit).map(p=>({produto:{id:p.id,name:p.name,category:p.category,subcategory:p.subcategory,classification:p.classification},revision:1}))};
      else if(b.action==='publication-history')data={items:[{id:'12345678-1234-1234-1234-123456789012',kind:'catalog',status:'published',draft_version:1548,created_at:'2026-12-30T12:00:00Z'}],hasMore:false,checkedAt:'2026-12-30T12:00:00Z'};
      else if(b.action==='relational-publication-detail')data={publication:{kind:'catalog',status:'published',draft_version:1548},catalog:{categories:original.categories,products:products.slice(b.offset,b.offset+b.limit)},total:products.length,active:122,changes:[],baselineAvailable:true,baselineVersion:1547,changeTotal:0,paginated:true,offset:b.offset,changeOffset:b.changeOffset,limit:b.limit};
      else if(b.action==='relational-export-page')data={version:b.version,metadata:b.offset===0?{categories:original.categories}:null,total:products.length,rows:products.slice(b.offset,b.offset+b.limit),nextOffset:Math.min(products.length,b.offset+b.limit)};
@@ -33,7 +37,7 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
      else if(b.action==='relational-catalog-page'){const p=products.filter(p=>p.name.toLowerCase().includes(b.search.toLowerCase()));data={total:p.length,rows:p.slice(b.offset,b.offset+b.limit).map(row)};}
      else if(b.action==='relational-catalog-detail'){data={revision:1,produto:products.find(p=>p.id===b.id)};}
      else if(b.action==='relational-catalog-batch'){
-       for(const op of b.operations){const i=products.findIndex(p=>p.id===op.id);products[i]={...products[i],...op.patch};}
+       if(b.metadataPatch?.categories)cats=b.metadataPatch.categories;for(const op of b.operations){const i=products.findIndex(p=>p.id===op.id);products[i]={...products[i],...op.patch};}
        data={version:1555,completed:true,results:[]};
      }
      else if(b.action==='relational-catalog-write'){
@@ -125,5 +129,25 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  const downloadPromise=page.waitForEvent('download');await page.locator('#export').click();const download=await downloadPromise;expect(download.suggestedFilename()).toBe('catalog-v1551.json');
  const file=JSON.parse(readFileSync(await download.path()));expect(file.products.length).toBe(123);expect(file.products.find(p=>p.id===31).imageUrl).toContain('/fixture/new.png');
  expect(calls.filter(c=>c.action==='relational-export-page').map(c=>c.offset)).toEqual([0,100]);
+ await page.locator('[data-view="categories"]').first().click();
+ await page.getByRole('button',{name:'Nova categoria',exact:true}).click();
+ await page.locator('[data-form] [name="name"]').fill('Categoria isolada');
+ await page.locator('[data-form] [name="subs"]').fill('Subcategoria isolada');
+ await page.getByRole('button',{name:'Salvar categoria',exact:true}).click();
+ await expect(page.locator('#category-cards')).toContainText('Categoria isolada');
+ await page.locator('#category-tools [data-review]').click();
+ await expect(page.getByRole('dialog',{name:'Organização de categorias'})).toContainText('50 produtos analisados nesta página');
+ expect(calls.filter(c=>c.action==='relational-category-page').every(c=>c.limit<=50)).toBe(true);
+ await page.getByRole('dialog',{name:'Organização de categorias'}).getByRole('button',{name:'Fechar',exact:true}).click();
+ await page.locator('[data-view="registration-review"]').click();
+ await expect(page.locator('[data-review-list]')).toContainText('Produto 001');
+ await page.locator('[data-review-id="1"]').check();
+ await page.getByRole('button',{name:'Ignorar pendências selecionadas'}).click();
+ await expect(page.locator('[data-review-list]')).toContainText('Produto 001');
+ await page.locator('[data-review-next]').click();await expect(page.locator('[data-review-list]')).toContainText('Produto 011');
+ await page.getByRole('button',{name:'Histórico de cadastros'}).click();
+ await page.locator('[data-history-id="1"] summary').click();await expect(page.locator('[data-history-id="1"] pre')).toContainText('Depois');
+ await page.locator('[data-view="registration-agent"]').click();await expect(page.locator('#registration-agent-view')).toBeVisible();
+ expect(calls.filter(c=>c.action==='relational-registration-review').every(c=>c.limit===10)).toBe(true);
  expect(legacy).toEqual([]);
 });

@@ -6,9 +6,11 @@ import {createCatalogClient,debounceCatalogSearch} from './catalog-relational-cl
 import {mountShadeEditor} from './shade-editor.js';
 import {mergeEditedVariant,canonicalCode} from '../product-identities.js';
 import {validateCatalog} from '../catalog-validation.js';
+import {mountRelationalCategories} from './catalog-relational-categories.js';
 import {mountPublications} from './publications.js';
 import {mountPhotoQueue} from './photo-queue.js';
 import {mountNeurAI} from './neurai.js';
+import {mountRegistrationAgent} from './registration-agent.js';
 import {mountRegistration} from './registration.js';
 import {money} from '../catalog-utils.js';
 import {productDetailMarkup} from '../product-detail.js';
@@ -21,7 +23,7 @@ const api=createCatalogClient(adminAction);
 const form=$('#product-form'),field=name=>form.elements.namedItem(name);
 let newCreatedAt='',meta,view='dashboard',page=1,total=0,epoch=0,editEpoch=0,editing=null,revision=null,busy=false,pending=null,variantId=Date.now();
 const pageSize=50;
-let registration,photos,publications;
+let registration,photos,publications,categoryManager,registrationAgent;
 const safeViews=new Set(['dashboard','products','offers','categories','stores','publications']);
 const say=s=>{$('#toast').textContent=s;};
 const stagingUpload=file=>uploadProductImage(file,true);
@@ -110,19 +112,21 @@ async function reloadMeta(){
  const result=await api.metadata();if(!result?.sealed||!Array.isArray(result?.metadata?.categories)||!Number.isSafeInteger(result.total))throw Error('A cópia relacional ainda não foi validada e selada.');
  meta=result;categories=result.metadata.categories;$('#expanded-product-page').checked=result.metadata.expandedProductPage===true;
  const selected=$('#category-filter').value;$('#category-filter').replaceChildren(new Option('Todas as categorias',''),...categories.map(c=>new Option(c.name,c.name)));$('#category-filter').value=selected;
- renderMeta();
+ renderMeta();categoryManager?.refresh();
 }
 function setView(name){
  if(!safeViews.has(name))return;
  if(view==='publications'&&name!=='publications')publications?.hide();
  view=name;++epoch;debounced.cancel();document.querySelectorAll('.view').forEach(v=>v.hidden=true);
- const root={dashboard:'#dashboard',categories:'#categories-view',stores:'#stores-view',registration:'#registration-view',photos:'#photo-queue-view',publications:'#publications-view'}[name]||'#catalog-view';
+ const root={dashboard:'#dashboard',categories:'#categories-view',stores:'#stores-view',registration:'#registration-view','registration-review':'#registration-review-view','registration-agent':'#registration-agent-view',photos:'#photo-queue-view',publications:'#publications-view'}[name]||'#catalog-view';
  $(root).hidden=false;document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===name));
- $('#title').textContent={dashboard:'Visão geral',products:'Produtos',offers:'Ofertas e destaques',categories:'Categorias',stores:'Nossas lojas',registration:'Importar da Trier',photos:'Central de fotos',publications:'Publicações'}[name];
+ $('#title').textContent={dashboard:'Visão geral',products:'Produtos',offers:'Ofertas e destaques',categories:'Categorias',stores:'Nossas lojas',registration:'Importar da Trier','registration-review':'Revisão Inteligente','registration-agent':'Cadastro Automático',photos:'Central de fotos',publications:'Publicações'}[name];
  $('#new-product').hidden=!['dashboard','products','offers'].includes(name);
  if(['products','offers'].includes(name))loadPage(1);
  if(name==='registration')registration?.show();
- if(name==='photos')photos?.show();
+ if(name==='registration-review')registration?.showReview();
+ if(name==='registration-agent')registrationAgent?.show();
+ if(name==='photos')return photos?.show();
  if(name==='publications')publications?.show();
 }
 function preview(){const src=image(field('imageUrl').value.trim());$('#product-preview').hidden=!src;if(src)$('#product-preview').src=src;else $('#product-preview').removeAttribute('src');}
@@ -211,17 +215,21 @@ $('#save-product-page-mode').onclick=async()=>{
 };
 document.addEventListener('click',e=>{const nav=e.target.closest('[data-view]');if(nav)setView(nav.dataset.view);const item=e.target.closest('[data-edit]');if(item)edit(Number(item.dataset.edit));const cat=e.target.closest('[data-category]');if(cat){$('#category-filter').value=cat.dataset.category;setView('products');}});
 if(await authorize()){
+ categoryManager=mountRelationalCategories({meta:()=>meta,reload:reloadMeta,api,action:adminAction,onEdit:edit,canAuto:()=>!busy&&!bulkBusy&&!pending&&!bulkPending});
  publications=mountPublications({root:$('#publications-view'),action:(name,body)=>adminAction(name==='publication-detail'?'relational-publication-detail':name,body)});
  const neur=mountNeurAI({getCatalog:()=>meta?{...meta.metadata,products:[]}:null,getVersion:()=>meta?.version,reloadCatalog:reloadMeta,
   action:(action,body)=>adminAction(action==='price-batch'?'relational-price-batch':action,body),
-  onSaved:()=>{if(['products','offers'].includes(view))loadPage(page);},onEdit:edit,onOrganize:()=>setView('categories'),
+  onSaved:()=>{if(['products','offers'].includes(view))loadPage(page);},onEdit:edit,onOrganize:()=>{setView('categories');categoryManager?.openReview();},
   relational:{context:codes=>adminAction('relational-price-context',{codes})}});
  neur.enable(membership);
  if(['admin','owner'].includes(membership.role)){
-  safeViews.add('registration');
+  safeViews.add('registration');safeViews.add('registration-review');safeViews.add('registration-agent');
   registration=mountRegistration({getCatalog:()=>({...meta.metadata,products:[]}),getVersion:()=>meta.version,
    reload:reloadMeta,save:()=>{throw Error('Use o cadastro relacional.');},onEdit:edit,onNew:edit,setView,notify:say,
-   relational:{context:rows=>adminAction('relational-registration-context',{rows:rows.map(r=>({name:r.name,shortCode:r.shortCode,ean:r.ean,externalId:r.externalId})),targetIds:[]}),targets:query=>api.page({limit:30,search:query})}});
+   relational:{context:rows=>adminAction('relational-registration-context',{rows:rows.map(r=>({name:r.name,shortCode:r.shortCode,ean:r.ean,externalId:r.externalId})),targetIds:[]}),targets:query=>api.page({limit:30,search:query}),
+   review:offset=>adminAction('relational-registration-review',{offset,limit:10}),
+   saveReview:async(next,ctx)=>{const operations=next.products.flatMap(p=>{const old=ctx.rows.find(r=>r.produto.id===p.id),patch={};for(const k of ['brand','detail','category','subcategory','classification','reviewIgnores'])if(JSON.stringify(p[k])!==JSON.stringify(old.produto[k]))patch[k]=p[k];return Object.keys(patch).length?[{operation:'patch',id:p.id,expectedRevision:old.revision,patch}]:[];});const metadataPatch=JSON.stringify(next.categories)===JSON.stringify(meta.metadata.categories)?null:{categories:next.categories};if(operations.length||metadataPatch)await api.batch(ctx.version,operations,metadataPatch,crypto.randomUUID());}
+   }});
   registration.enable(membership);document.querySelector('[data-view="registration"]').hidden=false;
   safeViews.add('photos');
   photos=mountPhotoQueue({getCatalog:()=>({...meta.metadata,products:[]}),getVersion:()=>meta.version,reload:reloadMeta,
@@ -233,6 +241,8 @@ if(await authorize()){
      if(operations.length)await api.batch(version,operations,null,crypto.randomUUID());return true;}
    }});
   photos.enable(membership);document.querySelector('[data-view="photos"]').hidden=false;
+  registrationAgent=mountRegistrationAgent({registration,photos,getCatalog:()=>({...meta.metadata,products:[]}),setView,relational:true});registrationAgent.enable(membership);
+  document.querySelector('[data-view="registration-agent"]').hidden=false;document.querySelector('[data-view="registration-review"]').hidden=false;
  }
  document.querySelectorAll('[data-view]').forEach(b=>{if(!safeViews.has(b.dataset.view))b.hidden=true;});
  for(const selector of ['#publish','#manage-users','.traffic','#publication-status'])$(selector).hidden=true;

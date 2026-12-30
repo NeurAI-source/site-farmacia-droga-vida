@@ -12,7 +12,7 @@ export function isPerfumery(row,categories){
  if(/medic|anticoncep|antibiot|psicotrop|formula|suplement|vitamina/i.test([row.name,s.subcategory,row.group].join(' ')))return false;
  return /cabelos|beleza|higiene|cosmet/.test(cat)||/infantil/i.test(cat)&&/fralda|higiene|chupeta|mamadeira|colonia|talco|hidratante/i.test(s.subcategory);
 }
-export async function collectAgentProducts({count,catalog,lookup,onProgress=()=>{},cancelled=()=>false}){
+export async function collectAgentProducts({count,catalog,lookup,lookupContext=null,onProgress=()=>{},cancelled=()=>false}){
  if(![10,30,50,100].includes(count))throw Error('Quantidade inválida.');
  const rows=[],seen=new Set();let offset=0,scanned=0,duplicates=0,excluded=0,pages=0;
  while(rows.length<count&&scanned<2000&&pages++<40){
@@ -20,7 +20,9 @@ export async function collectAgentProducts({count,catalog,lookup,onProgress=()=>
   const page=await lookup({mode:'browse',query:'',offset,activeOnly:true});if(page.stale)throw Error('A Trier retornou cache antigo. Tente novamente antes de importar.');
   if(!Array.isArray(page.rows)||!Number.isSafeInteger(page.nextOffset)||page.nextOffset<offset)throw Error('Paginação inválida da Trier.');
   if(page.rows.length>50)throw Error('Página maior que o limite da integração.');
-  for(const r of page.rows){scanned++;if(!r.shortCode||seen.has(r.shortCode))continue;seen.add(r.shortCode);if(!r.active||!isPerfumery(r,catalog.categories)){excluded++;continue;}if(findDuplicates(r,catalog.products).some(d=>d.exact)){duplicates++;continue;}rows.push(r);if(rows.length===count||scanned===2000)break;}
+  const foundContexts=[];
+  if(lookupContext){for(let i=0;i<page.rows.length;i+=30){if(cancelled())return {rows,scanned,duplicates,excluded,cancelled:true};foundContexts.push(await lookupContext(page.rows.slice(i,i+30)));}}
+  for(const [index,r] of page.rows.entries()){scanned++;if(!r.shortCode||seen.has(r.shortCode))continue;seen.add(r.shortCode);if(!r.active||!isPerfumery(r,catalog.categories)){excluded++;continue;}if(findDuplicates({...r,trier:{id:r.externalId||r.shortCode}},lookupContext?foundContexts[Math.floor(index/30)].products:catalog.products).some(d=>d.exact)){duplicates++;continue;}rows.push(r);if(rows.length===count||scanned===2000)break;}
   onProgress({scanned,found:rows.length,duplicates,excluded});
   if(!page.hasMore)break;if(page.nextOffset<=offset)throw Error('A paginação não avançou.');offset=page.nextOffset;
  }
