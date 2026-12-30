@@ -68,7 +68,20 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  expect(calls.filter(c=>c.action==='relational-catalog-page').every(c=>c.limit<=50)).toBe(true);
  await page.locator('#new-product').click();
  await page.locator('#product-form [name="name"]').fill('Produto Novo');
- await page.locator('#product-form [name="imageUrl"]').fill('assets/products/dipirona.webp');
+ const addressField=page.locator('#product-form [name="imageUrl"]');
+ await addressField.fill('javascript:void(0)');
+ await expect(page.locator('img#product-preview')).toBeHidden();
+ await expect(page.locator('img#product-preview')).not.toHaveAttribute('src',/./);
+ await addressField.fill('assets/products/dipirona.webp');
+ await expect(page.locator('img#product-preview')).toHaveAttribute('src','../assets/products/dipirona.webp');
+ // A selector collision must never turn image preview input into an active
+ // iframe (or another executable DOM target).
+ await page.evaluate(()=>{const original=document.querySelector('img#product-preview');const collision=document.createElement('iframe');collision.id=original.id;window.__previewTestImage=original;original.replaceWith(collision);});
+ await addressField.fill('assets/products/other.webp');
+ await expect(page.locator('iframe#product-preview')).not.toHaveAttribute('src',/./);
+ await page.evaluate(()=>{document.querySelector('iframe#product-preview').replaceWith(window.__previewTestImage);delete window.__previewTestImage;});
+ await addressField.fill('assets/products/dipirona.webp');
+ await expect(page.locator('img#product-preview')).toHaveAttribute('src','../assets/products/dipirona.webp');
  await page.locator('#product-form [name="price"]').fill('10.45');
  await page.getByRole('button',{name:'Salvar produto',exact:true}).click();
  await expect(page.locator('#editor')).toBeHidden();

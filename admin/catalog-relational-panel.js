@@ -154,7 +154,17 @@ function setView(name){
  if(name==='access')accessManager?.show();
  if(name==='campaigns')campaignManager?.show();
 }
-function preview(){const src=image(field('imageUrl').value.trim());$('#product-preview').hidden=!src;if(src)$('#product-preview').src=src;else $('#product-preview').removeAttribute('src');}
+// Own an explicitly constructed image; never write user input to a generic
+// element selected by ID (which could be an active-content element).
+const productPreview=document.createElement('img');
+productPreview.id='product-preview';productPreview.alt='Imagem do produto';productPreview.hidden=true;
+document.querySelector('img#product-preview')?.replaceWith(productPreview);
+function preview(){
+ if(!productPreview.isConnected)return;
+ const src=image(field('imageUrl').value.trim());
+ productPreview.hidden=!src;
+ if(src)productPreview.src=src;else productPreview.removeAttribute('src');
+}
 field('imageUrl').addEventListener('input',preview);field('category').onchange=()=>{categoryTouched=categoryManual=true;fillSubcategories();shade.sync();};field('subcategory').onchange=()=>{categoryTouched=categoryManual=true;shade.sync();};
 function variantRow(v={}){
  const row=document.createElement('div');row.className='variant';row.dataset.id=String(v.id||++variantId);
