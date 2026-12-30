@@ -21,6 +21,9 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
    else if(url.pathname.endsWith('/admin-api')){
      const b=r.request().postDataJSON();calls.push(b);
      if(b.action==='relational-catalog-meta')data={sealed:true,version:1551,metadata:{categories:original.categories},total:products.length,active:products.length,offers:0,category_counts:{},recent:products.slice(0,5).map(row)};
+     else if(b.action==='publication-history')data={items:[{id:'12345678-1234-1234-1234-123456789012',kind:'catalog',status:'published',draft_version:1548,created_at:'2026-12-30T12:00:00Z'}],hasMore:false,checkedAt:'2026-12-30T12:00:00Z'};
+     else if(b.action==='relational-publication-detail')data={publication:{kind:'catalog',status:'published',draft_version:1548},catalog:{categories:original.categories,products:products.slice(b.offset,b.offset+b.limit)},total:products.length,active:122,changes:[],baselineAvailable:true,baselineVersion:1547,changeTotal:0,paginated:true,offset:b.offset,changeOffset:b.changeOffset,limit:b.limit};
+     else if(b.action==='relational-export-page')data={version:b.version,metadata:b.offset===0?{categories:original.categories}:null,total:products.length,rows:products.slice(b.offset,b.offset+b.limit),nextOffset:Math.min(products.length,b.offset+b.limit)};
      else if(b.action==='relational-photo-page')data={version:1551,total:products.length,rows:products.slice(b.offset,b.offset+b.limit).map(p=>({produto:p,revision:1}))};
      else if(b.action==='price-history')data={batches:[]};
      else if(b.action==='relational-price-context')data={version:1551,products:products.filter(p=>b.codes.includes(p.shortCode))};
@@ -112,5 +115,15 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Salvar aprovados',exact:true}).click();
  await expect(page.locator('[data-photo-status]')).toContainText('1 fotos confirmadas');
  const photo=calls.filter(c=>c.action==='relational-catalog-batch').at(-1);expect(photo.operations.length).toBe(1);expect(photo.operations[0].id).toBe(31);expect(photo.operations[0].patch.imageUrl).toContain('/fixture/new.png');
+ await page.locator('[data-view="publications"]').click();
+ await page.getByRole('button',{name:'Ver alterações e publicação',exact:true}).click();
+ await expect(page.locator('[data-detail]')).toContainText('123 produtos no catálogo');
+ await expect(page.locator('.pub-products tbody tr')).toHaveCount(10);
+ await page.getByRole('button',{name:'Próximos produtos',exact:true}).click();
+ await expect(page.locator('.pub-products tbody')).toContainText('Produto 011');
+ await page.getByRole('button',{name:'Fechar detalhes'}).click();
+ const downloadPromise=page.waitForEvent('download');await page.locator('#export').click();const download=await downloadPromise;expect(download.suggestedFilename()).toBe('catalog-v1551.json');
+ const file=JSON.parse(readFileSync(await download.path()));expect(file.products.length).toBe(123);expect(file.products.find(p=>p.id===31).imageUrl).toContain('/fixture/new.png');
+ expect(calls.filter(c=>c.action==='relational-export-page').map(c=>c.offset)).toEqual([0,100]);
  expect(legacy).toEqual([]);
 });

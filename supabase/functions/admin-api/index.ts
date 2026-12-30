@@ -64,6 +64,11 @@ Deno.serve(async req => {
       try{return reply(await registrationAction({body,db,user}));}
       catch(error){return reply({error:error instanceof Error?error.message:'Não foi possível importar.'},409);}
     }
+    if(body.action==='relational-publication-detail'){
+      if(env('CATALOG_RELATIONAL_STAGING_ENABLED')!=='true')return reply({error:'Catálogo relacional ainda não ativado.'},403);
+      try{return reply(await publicationHistory({body:{...body,action:'publication-detail'},db,env,relational:true}));}
+      catch{return reply({error:'Não foi possível consultar esta publicação.'},409);}
+    }
     if (['publication-history','publication-detail'].includes(body.action)) {
       try { return reply(await publicationHistory({body,db,env})); }
       catch { return reply({error:'Não foi possível consultar esta publicação.'},409); }

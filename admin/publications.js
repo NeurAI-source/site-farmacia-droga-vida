@@ -35,10 +35,10 @@ export function mountPublications({root,action}) {
     catch{offset=loadedOffset; $('[data-feedback]').textContent='Não foi possível atualizar. Os últimos dados exibidos foram preservados. Tente novamente.';}
     finally{busy=false;$('[data-refresh]').disabled=false;$('[data-next]').disabled=!hasMore;$('[data-previous]').disabled=offset===0;}
   }
-  async function details(id){
+  async function details(id,productOffset=0,changeOffset=0,pageLimit=10){
     const request=++detailId;const target=$('[data-detail]');target.replaceChildren(node('p','Carregando detalhes…'));if(!dialog.open)dialog.showModal();
     try{
-      const result=await action('publication-detail',{id});if(request!==detailId||!dialog.open)return;
+      const result=await action('publication-detail',{id,offset:productOffset,changeOffset,limit:pageLimit});if(request!==detailId||!dialog.open)return;
       const p=result.publication;target.replaceChildren();target.append(node('p',labels[p.status]||p.stage,'pub-detail-status'));
       const times=node('dl',undefined,'pub-times');for(const [label,v] of [['Solicitada',p.created_at],['Iniciada',p.started_at],['Concluída',p.finished_at]])times.append(node('dt',label),node('dd',date(v)));target.append(times);
       if(p.error_message)target.append(node('p',p.error_message,'pub-error'));
@@ -46,11 +46,13 @@ export function mountPublications({root,action}) {
       if(p.kind==='catalog'){
         target.append(node('p',result.baselineAvailable?`Comparação com o catálogo publicado na versão ${result.baselineVersion}.`:'Primeiro registro disponível: não há catálogo anterior para comparação.'));
         if(result.changes?.length){const list=node('div',undefined,'pub-changes');for(const change of result.changes){const row=node('article');row.append(node('strong',`${change.entity} · ${change.field}`));const grid=node('div');for(const [label,v] of [['Antes',change.before],['Depois',change.after]]){const cell=node('div');cell.append(node('small',label),node('pre',value(v,change.money)));grid.append(cell);}row.append(grid);list.append(row);}target.append(list);}
-        else if(result.baselineAvailable)target.append(node('p','Nenhuma alteração no catálogo em relação à versão anterior.'));
+        else if(result.baselineAvailable)target.append(node('p',result.paginated&&result.changeTotal?'Nenhuma alteração nesta página.':'Nenhuma alteração no catálogo em relação à versão anterior.'));
+        if(result.paginated&&result.changeTotal){const nav=node('div',undefined,'pub-pagination'),prev=node('button','Alterações anteriores','button white'),next=node('button','Próximas alterações','button white');prev.disabled=changeOffset===0;next.disabled=changeOffset+result.limit>=result.changeTotal;prev.onclick=()=>details(id,productOffset,Math.max(0,changeOffset-result.limit),result.limit);next.onclick=()=>details(id,productOffset,changeOffset+result.limit,result.limit);nav.append(prev,node('span',`${result.changeTotal} produtos alterados`),next);target.append(nav);}
         target.append(node('h3',p.status==='published'?'Conteúdo publicado':'Conteúdo desta publicação'),node('p','Esta cópia pertence à publicação selecionada. Rascunhos posteriores não alteram este registro.'));
-        const catalog=result.catalog,products=catalog?.products||[];target.append(node('p',`${products.length} produtos no catálogo · ${products.filter(v=>v.active).length} ativos · ${catalog?.categories?.length||0} categorias.`));
+        const catalog=result.catalog,products=catalog?.products||[];target.append(node('p',`${result.paginated?result.total:products.length} produtos no catálogo · ${result.paginated?result.active:products.filter(v=>v.active).length} ativos · ${catalog?.categories?.length||0} categorias.`));
         const table=node('table',undefined,'pub-products'),head=node('thead'),tr=node('tr');for(const label of ['Produto','Preço','Estado'])tr.append(node('th',label));head.append(tr);table.append(head);const tbody=node('tbody');for(const product of products){const r=node('tr');r.append(node('td',product.name),node('td',money(product.priceCents)),node('td',product.active?'Ativo':'Inativo'));tbody.append(r);}table.append(tbody);const scroll=node('div',undefined,'table-scroll');scroll.append(table);target.append(scroll);
-        const full=node('details'),summary=node('summary','Ver cópia completa do catálogo');full.append(summary,node('pre',JSON.stringify(catalog,null,2)));target.append(full);
+        if(result.paginated){const nav=node('div',undefined,'pub-pagination'),prev=node('button','Produtos anteriores','button white'),next=node('button','Próximos produtos','button white');prev.disabled=productOffset===0;next.disabled=productOffset+result.limit>=result.total;prev.onclick=()=>details(id,Math.max(0,productOffset-result.limit),changeOffset,result.limit);next.onclick=()=>details(id,productOffset+result.limit,changeOffset,result.limit);nav.append(prev,node('span',`${productOffset+1}–${productOffset+products.length} de ${result.total}`),next);target.append(nav);}
+        else {const full=node('details'),summary=node('summary','Ver cópia completa do catálogo');full.append(summary,node('pre',JSON.stringify(catalog,null,2)));target.append(full);}
       } else {
         target.append(node('p',p.title||'Atualização do site'),node('p',`Versão do código: ${(p.commit||'').slice(0,12)}`));
         if(!result.filesAvailable)target.append(node('p','Não foi possível comparar os arquivos com uma publicação anterior.'));

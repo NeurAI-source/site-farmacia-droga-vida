@@ -223,3 +223,18 @@ test('photo queue pages only matching products and keeps photo identities/URLs',
  await db.exec('set role authenticated');await assert.rejects(()=>call(db,'catalog_relational_photo_page',[0,30,false,'']),/permission denied/);
  }finally{await db.close();}
 });
+
+test('publication review pages products and removed/changed rows; explicit export is revision pinned',async()=>{
+ const db=await fixture();try{
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230163300_catalog_relational_history_export.sql',import.meta.url),'utf8'));
+ await call(db,'catalog_relational_seal',['draft',1551]);await call(db,'catalog_relational_seal',['published',1548]);
+ const admin='33333333-3333-4333-8333-333333333333',id=await call(db,'catalog_request_relational_publication',[admin,1551]);
+ const review=await call(db,'catalog_relational_publication_review',[id,0,0,10]);assert.equal(review.total,80);assert.equal(review.products.length,10);assert.equal(review.changeTotal,80);assert.equal(review.changes.length,10);assert.equal(review.baselineVersion,1548);
+ const last=await call(db,'catalog_relational_publication_review',[id,70,70,10]);assert.equal(last.products.length,10);assert.equal(last.changes.length,10);assert.ok(last.changes.every(c=>c.before===null&&c.after));
+ const legacy=await call(db,'catalog_relational_publication_review',['12345678-1234-1234-1234-123456789012',0,0,10]);assert.equal(legacy.total,60);assert.equal(legacy.baselineVersion,null);
+ const exp=await call(db,'catalog_relational_export_page',[1551,0,50]);assert.equal(exp.total,80);assert.equal(exp.rows.length,50);assert.deepEqual(exp.rows[0],products[0]);
+ const next=await call(db,'catalog_relational_export_page',[1551,exp.nextOffset,50]);assert.equal(next.rows.length,30);
+ await call(db,'catalog_relational_write',[actor,'update',3,1,{...products[2],name:'Alterado'},crypto.randomUUID()]);
+ await assert.rejects(()=>call(db,'catalog_relational_export_page',[1551,50,50]),/Conflito/i);
+ }finally{await db.close();}
+});

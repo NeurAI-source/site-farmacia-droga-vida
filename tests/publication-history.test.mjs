@@ -41,3 +41,10 @@ test('code details reject unrelated workflows and expose only comparison metadat
  let n=0;const payloads=[{id:123,path:'.github/workflows/publish.yml',status:'completed',conclusion:'success',created_at:'2026-10-15',head_sha:'a'.repeat(40)},{jobs:[{steps:[{name:'Publicar no Cloudflare Pages',conclusion:'success'}]}]},{workflow_runs:[{id:122,created_at:'2026-10-14',head_sha:'b'.repeat(40)}]},{files:[{filename:'admin/session.js',status:'modified',additions:2,deletions:4,patch:'do not expose source'}]}];
  const result=await publicationHistory({body:{action:'publication-detail',id:'github:123'},db:db([]),env,fetcher:async()=>({ok:true,json:async()=>payloads[n++]})});assert.equal(result.publication.percent,100);assert.equal(result.files[0].name,'admin/session.js');assert.ok(!JSON.stringify(result).includes('do not expose source'));
 });
+
+test('relational details never select entire publication JSON and preserve removed/added changes',async()=>{
+ const id='12345678-1234-1234-1234-123456789012';
+ const database={from(){assert.fail('global publication read');},async rpc(name,args){assert.equal(name,'catalog_relational_publication_review');assert.equal(args.p_limit,10);return {data:{publication:{id,status:'published',draft_version:20},metadata:{categories:[]},priorMetadata:{categories:[]},baselineVersion:19,total:1471,active:1378,products:[{id:1,name:'A',priceCents:200,active:true}],changeTotal:2,changes:[{before:{id:1,name:'A',priceCents:100},after:{id:1,name:'A',priceCents:200}},{before:{id:2,name:'B'},after:null}]}};}};
+ const result=await publicationHistory({body:{action:'publication-detail',id},db:database,env,relational:true});
+ assert.equal(result.paginated,true);assert.equal(result.total,1471);assert.equal(result.catalog.products.length,1);assert.ok(result.changes.some(c=>c.after==='Removido'));assert.ok(result.changes.some(c=>c.money&&c.after===200));
+});
