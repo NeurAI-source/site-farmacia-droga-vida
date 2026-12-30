@@ -469,3 +469,13 @@
   .home-redesign .catalog.is-home .section-heading > .text-button { max-width: 130px; text-align: right; }
   .home-redesign .merch-track { grid-auto-columns: calc((100% - 9px)/2); align-items: start; }
 }
+
+/* A card without a variant selector is content-sized, not stretched by a neighboring size grid. */
+.home-redesign .product-grid .product-card.product-card--single,
+.home-redesign .merch-track .product-card.product-card--single {
+  min-height: 0;
+  align-self: start;
+}
+.home-redesign .product-card.product-card--single .product-card-actions {
+  margin-top: 5px;
+}
