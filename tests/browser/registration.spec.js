@@ -75,7 +75,7 @@ async function setup(page,{role='admin',offline=false,lost=false}={}){
    const req=route.request(),url=new URL(req.url());let data={};
    if(url.pathname.endsWith('/user'))data=user;
    else if(url.pathname.includes('/team_members'))data={role,active:true};
-   else if(url.pathname.includes('/catalog_draft'))data={catalog:state.catalog,version:state.version};
+   else if(url.pathname.includes('/catalog_draft')){if(state.catalogBarrier)await state.catalogBarrier;data={catalog:state.catalog,version:state.version};}
    else if(url.pathname.endsWith('/save_catalog')){const body=req.postDataJSON();if(body.expected_version!==state.version)return route.fulfill({status:409,json:{message:'catalog conflict'}});state.calls.push(body);state.catalog=body.payload;state.version++;data=state.version;if(state.lostPhotoSave){state.lostPhotoSave=false;return route.abort();}}
    else if(url.searchParams.get('action')==='upload-product-image'){data={url:'https://registration-test.supabase.co/storage/v1/object/public/product-images/fixture.png'};state.calls.push({upload:true,mime:req.headers()['content-type'],bytes:req.postDataBuffer()});if(state.uploadBarrier)await state.uploadBarrier;}
    else if(url.pathname.endsWith('/trier-api')){
@@ -195,6 +195,16 @@ test('infant cologne lookup prepares the missing subcategory and persists it onl
 
 test('manual infant category offers colognes before a product name or Trier lookup',async({page})=>{
  const state=await setup(page);const c=state.catalog.categories.find(c=>c.name==='Área Infantil');c.subcategories=c.subcategories.filter(s=>s.name!=='Colônias infantis');await page.reload();await expect(page.locator('#login-screen')).toBeHidden();const before=structuredClone(state.catalog);await page.locator('#new-product').click();const f=page.locator('#product-form');await f.locator('[name=category]').selectOption('Área Infantil');await f.locator('[name=subcategory]').selectOption('Colônias infantis');await expect(f.locator('[name=subcategory]')).toHaveValue('Colônias infantis');expect(state.catalog).toEqual(before);expect(state.calls.some(c=>c.action==='registration-search'||c.payload)).toBe(false);
+});
+
+test('new product waits for the authenticated catalog to finish loading after reload',async({page})=>{
+ const state=await setup(page);let release;state.catalogBarrier=new Promise(resolve=>{release=resolve});
+ const requesting=page.waitForRequest(request=>request.url().includes('/catalog_draft'));
+ await page.reload({waitUntil:'commit'});await requesting;await expect(page.locator('#login-screen')).toBeHidden();
+ try{await expect(page.locator('#new-product')).toBeDisabled({timeout:1500});}finally{release();state.catalogBarrier=null;}
+ await expect(page.locator('#new-product')).toBeEnabled();await page.locator('#new-product').click();
+ await expect(page.locator('#editor')).toBeVisible();await expect(page.locator('#product-form [name=category]')).toBeVisible();
+ expect(state.calls.some(c=>c.payload||c.action==='publish')).toBe(false);
 });
 
 test('manual categories offer infant talc and moisturizer separately from adult talc, then persist the reviewed choice',async({page})=>{

@@ -36,7 +36,7 @@ test('departments are separate pages with exclusive results, facets, cart and br
   await page.locator('#clear-filters').click();
   await cards.first().locator('[data-add]').click();
   await expect(page.locator('#cart-count')).toHaveText('1');
-  await page.locator('#cart-dialog [data-close]').click();
+  await page.locator('#cart-dialog [data-chat-close]').click();
   await page.locator('#subfilters').getByRole('link',{name:'Polivitamínicos'}).click();
   await expect(page).toHaveURL(/subcategoria=Polivitam/);
   await expect(cards).toHaveCount(2);
