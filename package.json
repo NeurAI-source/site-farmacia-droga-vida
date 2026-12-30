@@ -13,7 +13,8 @@
     "preview:local": "node scripts/preview-local.mjs"
   },
   "overrides": {
-    "undici": "7.30.1"
+    "undici": "7.30.1",
+    "ws": "8.23.2"
   },
   "engines": {
     "node": ">=22"
