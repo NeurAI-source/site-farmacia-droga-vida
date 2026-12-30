@@ -282,6 +282,6 @@ if(await authorize()){
  if(!runtime)for(const selector of ['#publish','#manage-users','.traffic','#publication-status'])$(selector).hidden=true;
  if(!runtime){$('.notice strong').textContent='Cópia relacional isolada';$('.notice p').textContent='Cadastro, pesquisa, edição e importação revisada em teste. Publicação e demais escritores ainda não ativados. A central de fotos depende de configuração isolada.';
  $('#subtitle').textContent='Prévia isolada — nenhuma alteração no catálogo oficial.';}
- try{await reloadMeta();setView('dashboard');}
+ try{await reloadMeta();setView('dashboard');$('#new-product').disabled=false;}
  catch(e){$('#subtitle').textContent=e.message;$('#new-product').disabled=true;sort.disabled=true;document.querySelectorAll('[data-view]').forEach(b=>b.disabled=true);}
 }

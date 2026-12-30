@@ -65,8 +65,10 @@ import {completeTaxonomy} from '../../admin/category-intelligence.js';
 const original=JSON.parse(readFileSync(new URL('../../catalog.json',import.meta.url)));
 const actor='11111111-1111-4111-8111-111111111111';
 const fixtureRow=(code,name)=>({shortCode:code,externalId:'sku-'+code,ean:code==='900001'?'7900000000001':'7900000000002',name,priceCents:1999,regularPriceCents:2499,stockQuantity:4,active:true,storeId:'2',fetchedAt:new Date().toISOString(),discountStatus:'checked'});
-async function setup(page,{role='admin',offline=false,lost=false}={}){
+async function setup(page,{role='admin',offline=false,lost=false,configure}={}){
  const state={catalog:completeTaxonomy(original),version:7,ledger:new Map(),calls:[],offline,lost,previews:new Map(),rows:[fixtureRow('900001','SHAMPOO DOVE 250ML'),fixtureRow('900002','CONDICIONADOR DOVE 200ML')]};
+ // Seed the scenario before navigation; a second reload during the initial image/API requests can stall WebKit.
+ configure?.(state);
  const user={id:actor,email:'fixture@example.test',aud:'authenticated',role:'authenticated'};const token=`e30.${Buffer.from(JSON.stringify({sub:actor,role:'authenticated',aal:'aal2',exp:4102444800})).toString('base64url')}.fixture`;
  await page.route('**/public-config.js',r=>r.fulfill({contentType:'text/javascript',body:'export const config={url:"https://registration-test.supabase.co",key:"sb_publishable_fixture"};'}));
  await page.addInitScript(({user,token})=>localStorage.setItem('sb-registration-test-auth-token',JSON.stringify({access_token:token,refresh_token:'fixture',token_type:'bearer',expires_at:4102444800,user})),{user,token});
@@ -75,7 +77,7 @@ async function setup(page,{role='admin',offline=false,lost=false}={}){
    const req=route.request(),url=new URL(req.url());let data={};
    if(url.pathname.endsWith('/user'))data=user;
    else if(url.pathname.includes('/team_members'))data={role,active:true};
-   else if(url.pathname.includes('/catalog_draft'))data={catalog:state.catalog,version:state.version};
+   else if(url.pathname.includes('/catalog_draft')){if(state.catalogBarrier)await state.catalogBarrier;data={catalog:state.catalog,version:state.version};}
    else if(url.pathname.endsWith('/save_catalog')){const body=req.postDataJSON();if(body.expected_version!==state.version)return route.fulfill({status:409,json:{message:'catalog conflict'}});state.calls.push(body);state.catalog=body.payload;state.version++;data=state.version;if(state.lostPhotoSave){state.lostPhotoSave=false;return route.abort();}}
    else if(url.searchParams.get('action')==='upload-product-image'){data={url:'https://registration-test.supabase.co/storage/v1/object/public/product-images/fixture.png'};state.calls.push({upload:true,mime:req.headers()['content-type'],bytes:req.postDataBuffer()});if(state.uploadBarrier)await state.uploadBarrier;}
    else if(url.pathname.endsWith('/trier-api')){
@@ -100,7 +102,7 @@ async function setup(page,{role='admin',offline=false,lost=false}={}){
    }else if(url.pathname.includes('/publications')||url.pathname.includes('/traffic_summary')||url.pathname.includes('/registration_history'))data=[];
    await route.fulfill({json:data});
  });
- await page.goto('/admin/');await expect(page.locator('#login-screen')).toBeHidden();return state;
+ await page.goto('/admin/');await expect(page.locator('#login-screen')).toBeHidden();await expect(page.locator('#new-product')).toBeEnabled();return state;
 }
 
 test('manual registration coexists with manager tools without background import requests',async({page})=>{
@@ -188,17 +190,27 @@ test('abbreviated Trier product lines fill categories while saved classification
 });
 
 test('infant cologne lookup prepares the missing subcategory and persists it only after review and save',async({page})=>{
- const state=await setup(page);state.rows[0].name='COL JOHNSONS BABY 200M';const c=state.catalog.categories.find(c=>c.name==='Área Infantil');c.subcategories=c.subcategories.filter(s=>s.name!=='Colônias infantis');await page.reload();await expect(page.locator('#login-screen')).toBeHidden();const before=structuredClone(state.catalog);
+ const state=await setup(page,{configure:s=>{s.rows[0].name='COL JOHNSONS BABY 200M';const c=s.catalog.categories.find(c=>c.name==='Área Infantil');c.subcategories=c.subcategories.filter(s=>s.name!=='Colônias infantis');}});const before=structuredClone(state.catalog);
  await page.locator('#new-product').click();const f=page.locator('#product-form');await f.locator('[name=shortCode]').fill('900001');await f.locator('[name=ean]').click();await expect(f.locator('[name=category]')).toHaveValue('Área Infantil');await expect(f.locator('[name=subcategory]')).toHaveValue('Colônias infantis');expect(state.catalog).toEqual(before);
  await f.locator('[name=imageUrl]').fill('assets/products/3.png');await f.getByRole('button',{name:'Salvar produto',exact:true}).click();await expect(page.locator('#editor')).toBeHidden();expect(state.catalog.products.at(-1)).toMatchObject({category:'Área Infantil',subcategory:'Colônias infantis'});expect(state.catalog.categories.find(c=>c.name==='Área Infantil').subcategories.filter(s=>s.name==='Colônias infantis')).toHaveLength(1);expect(state.calls.some(c=>c.action==='publish')).toBe(false);
 });
 
 test('manual infant category offers colognes before a product name or Trier lookup',async({page})=>{
- const state=await setup(page);const c=state.catalog.categories.find(c=>c.name==='Área Infantil');c.subcategories=c.subcategories.filter(s=>s.name!=='Colônias infantis');await page.reload();await expect(page.locator('#login-screen')).toBeHidden();const before=structuredClone(state.catalog);await page.locator('#new-product').click();const f=page.locator('#product-form');await f.locator('[name=category]').selectOption('Área Infantil');await f.locator('[name=subcategory]').selectOption('Colônias infantis');await expect(f.locator('[name=subcategory]')).toHaveValue('Colônias infantis');expect(state.catalog).toEqual(before);expect(state.calls.some(c=>c.action==='registration-search'||c.payload)).toBe(false);
+ const state=await setup(page,{configure:s=>{const c=s.catalog.categories.find(c=>c.name==='Área Infantil');c.subcategories=c.subcategories.filter(s=>s.name!=='Colônias infantis');}});const before=structuredClone(state.catalog);await page.locator('#new-product').click();const f=page.locator('#product-form');await f.locator('[name=category]').selectOption('Área Infantil');await f.locator('[name=subcategory]').selectOption('Colônias infantis');await expect(f.locator('[name=subcategory]')).toHaveValue('Colônias infantis');expect(state.catalog).toEqual(before);expect(state.calls.some(c=>c.action==='registration-search'||c.payload)).toBe(false);
+});
+
+test('new product waits for the authenticated catalog to finish loading after reload',async({page})=>{
+ const state=await setup(page);let release;state.catalogBarrier=new Promise(resolve=>{release=resolve});
+ const requesting=page.waitForRequest(request=>request.url().includes('/catalog_draft'));
+ await page.reload({waitUntil:'commit'});await requesting;await expect(page.locator('#login-screen')).toBeHidden();
+ try{await expect(page.locator('#new-product')).toBeDisabled({timeout:1500});}finally{release();state.catalogBarrier=null;}
+ await expect(page.locator('#new-product')).toBeEnabled();await page.locator('#new-product').click();
+ await expect(page.locator('#editor')).toBeVisible();await expect(page.locator('#product-form [name=category]')).toBeVisible();
+ expect(state.calls.some(c=>c.payload||c.action==='publish')).toBe(false);
 });
 
 test('manual categories offer infant talc and moisturizer separately from adult talc, then persist the reviewed choice',async({page})=>{
- const state=await setup(page);for(const c of state.catalog.categories)c.subcategories=c.subcategories.filter(s=>!['Talcos infantis','Talcos adultos','Hidratantes infantis'].includes(s.name));await page.reload();await expect(page.locator('#login-screen')).toBeHidden();const before=structuredClone(state.catalog);await page.locator('#new-product').click();const f=page.locator('#product-form');
+ const state=await setup(page,{configure:s=>{for(const c of s.catalog.categories)c.subcategories=c.subcategories.filter(x=>!['Talcos infantis','Talcos adultos','Hidratantes infantis'].includes(x.name));}});const before=structuredClone(state.catalog);await page.locator('#new-product').click();const f=page.locator('#product-form');
  await f.locator('[name=category]').selectOption('Área Infantil');await f.locator('[name=subcategory]').selectOption('Talcos infantis');await expect(f.locator('[name=subcategory] option').filter({hasText:'Talcos adultos'})).toHaveCount(0);await f.locator('[name=subcategory]').selectOption('Hidratantes infantis');
  await f.locator('[name=category]').selectOption('Higiene e cuidados pessoais');await f.locator('[name=subcategory]').selectOption('Talcos adultos');await expect(f.locator('[name=subcategory] option').filter({hasText:'Talcos infantis'})).toHaveCount(0);expect(state.catalog).toEqual(before);
  await f.locator('[name=category]').selectOption('Área Infantil');await f.locator('[name=subcategory]').selectOption('Hidratantes infantis');await f.locator('[name=name]').fill('Hidratante infantil de teste');await f.locator('[name=price]').fill('10.99');await f.locator('[name=stockQuantity]').fill('0');await f.locator('[name=imageUrl]').fill('assets/products/3.png');await f.getByRole('button',{name:'Salvar produto',exact:true}).click();await expect(page.locator('#editor')).toBeHidden();expect(state.catalog.products.at(-1)).toMatchObject({category:'Área Infantil',subcategory:'Hidratantes infantis',priceCents:1099});expect(state.catalog.categories.find(c=>c.name==='Área Infantil').subcategories.filter(s=>s.name==='Hidratantes infantis')).toHaveLength(1);expect(state.calls.some(c=>c.action==='publish')).toBe(false);

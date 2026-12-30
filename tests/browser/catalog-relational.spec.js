@@ -50,6 +50,7 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  });
  await page.goto('/admin/');await expect(page.locator('#login-screen')).toBeHidden();
  await expect(page.locator('#nav-count')).toHaveText('123');
+ await expect(page.locator('#new-product')).toBeEnabled();
  await page.locator('[data-view="products"]').first().click();
  await expect(page.locator('#rows tr')).toHaveCount(50);
  await page.getByRole('button',{name:'Próxima página',exact:true}).click();
@@ -171,6 +172,7 @@ test('runtime build retains official publish control only after runtime configur
   return r.fulfill({json:data});
  });
  await page.goto('/admin/');await expect(page.locator('#nav-count')).toHaveText('123');
+ await expect(page.locator('#new-product')).toBeEnabled();
  await expect(page.locator('#publish')).toBeVisible();await expect(page.locator('[data-view="campaigns"]')).toBeVisible();
  await page.locator('#publish').click();await expect(page.locator('#publications-view')).toBeVisible();
  expect(calls.find(b=>b.action==='publish')).toEqual({action:'publish',version:1551});

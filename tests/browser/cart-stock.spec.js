@@ -181,3 +181,62 @@ test('shade drawer remains in the viewport, with scrollable colors and correct s
  expect(state.writes).toBe(0);
 });
 
+
+test('cards without size variants keep price and add button immediately below availability',async({page})=>{
+ const state=await setup(page);
+ const single=state.catalog.products.find(p=>p.id===8001),sized=state.catalog.products.find(p=>p.id===8002);
+ sized.category=single.category;sized.subcategory=single.subcategory;
+ for(const width of [1280,900,390,320]){
+   await page.setViewportSize({width,height:900});
+   for(const path of ['/',`/categoria.html?categoria=${encodeURIComponent(single.category)}`]){
+     await page.goto(path);
+     const card=page.locator('#products .product-card').filter({has:page.locator('[data-add="8001"]')});
+     const variantCard=page.locator('#products .product-card').filter({has:page.locator('[data-add="8002"]')});
+     await expect(card).toContainText('2 unidades disponíveis');
+     await expect(variantCard.locator('[data-stock-size="M"]')).toContainText('8 pac.');
+     const geometry=await card.evaluate(el=>{
+       const stock=el.querySelector('.dv-product-stock').getBoundingClientRect(),actions=el.querySelector('.product-card-actions').getBoundingClientRect(),card=el.getBoundingClientRect(),price=el.querySelector('.product-price').getBoundingClientRect(),button=el.querySelector('.add-button').getBoundingClientRect();
+       const variantCard=document.querySelector('#products .product-card:has([data-add="8002"])')?.getBoundingClientRect();return {gap:actions.top-stock.bottom,bottom:card.bottom-actions.bottom,sameRow:variantCard&&Math.abs(card.top-variantCard.top)<2,aligned:variantCard&&Math.abs(card.bottom-variantCard.bottom),priceFits:price.left>=card.left&&price.right<=card.right+1,buttonFits:button.left>=card.left&&button.right<=card.right+1};
+     });
+     expect.soft(geometry.gap,`stock to price at ${width} ${path}`).toBeLessThanOrEqual(12);
+     // Equal-height mixed rows may retain a small pad below the CTA, not between stock and price.
+     expect.soft(geometry.bottom,`bounded bottom at ${width} ${path}`).toBeLessThanOrEqual(geometry.sameRow?40:22);
+     if(geometry.sameRow)expect.soft(geometry.aligned,`aligned mixed row at ${width} ${path}`).toBeLessThanOrEqual(2);
+     expect.soft(geometry.priceFits,`price at ${width} ${path}`).toBe(true);
+     expect.soft(geometry.buttonFits,`button at ${width} ${path}`).toBe(true);
+     await expect(card.locator('[data-add="8001"]')).toHaveText(/Adicionar/);
+     await expect(variantCard.locator('[data-add="8002"]')).toHaveText(/Escolher tamanho/);
+   }
+ }
+ expect(state.writes).toBe(0);
+});
+
+test('five diaper sizes fit a compact aligned card without losing stock or selection',async({page})=>{
+ const state=await setup(page),sized=state.catalog.products.find(p=>p.id===8002),single=state.catalog.products.find(p=>p.id===8001);
+ sized.category=single.category;sized.subcategory=single.subcategory;
+ sized.variants=['P','M','G','XG','XXG'].map((size,i)=>({id:810+i,size,packageQuantity:30,stockQuantity:999}));
+ state.rows.splice(1,state.rows.length-1,...sized.variants.map((v,i)=>({productId:sized.id,variantId:v.id,priceCents:3299,stockQuantity:[8,4,18,10,0][i],available:i!==4,lastUpdatedAt:new Date().toISOString()})));
+ for(const width of [1366,900,390,320]){
+   await page.setViewportSize({width,height:900});await page.goto('/');
+   const card=page.locator('#products .product-card:has([data-add="8002"])'),plain=page.locator('#products .product-card:has([data-add="8001"])');
+   await expect(card.locator('.dv-stock-chip')).toHaveCount(5);
+   await expect(card.locator('[data-stock-size="P"]')).toHaveAttribute('aria-label',/8 pacotes disponíveis/);
+   await expect(card.locator('[data-stock-size="XXG"]')).toBeDisabled();
+   await expect(card.locator('[data-stock-size="XXG"]')).toHaveAttribute('aria-label',/Esgotado/);
+   const geometry=await card.evaluate(el=>{
+      const grid=el.querySelector('.dv-stock-grid').getBoundingClientRect(),outer=el.getBoundingClientRect(),other=document.querySelector('#products .product-card:has([data-add="8001"])').getBoundingClientRect(),chips=[...el.querySelectorAll('.dv-stock-chip')].map(c=>c.getBoundingClientRect()),actions=el.querySelector('.product-card-actions').getBoundingClientRect(),stock=el.querySelector('.dv-product-stock').getBoundingClientRect();
+      return {gridHeight:grid.height,aligned:Math.abs(outer.bottom-other.bottom),sameRow:Math.abs(outer.top-other.top)<2,gap:actions.top-stock.bottom,allFit:chips.every(c=>c.left>=grid.left-1&&c.right<=grid.right+1&&c.bottom<=grid.bottom+1)};
+   });
+   expect.soft(geometry.gridHeight,`compact five sizes at ${width}`).toBeLessThanOrEqual(width===320?86:45);
+   expect.soft(geometry.allFit,`no clipped sizes at ${width}`).toBe(true);
+   expect.soft(geometry.gap,`price immediately follows stock at ${width}`).toBeLessThanOrEqual(12);
+   if(geometry.sameRow)expect.soft(geometry.aligned,`same row card bottoms at ${width}`).toBeLessThanOrEqual(2);
+   await card.locator('[data-stock-size="G"]').click();
+   await expect(page.locator('#detail-dialog')).toBeVisible();
+   await expect(page.locator('#variant')).toHaveValue('G');
+   await expect(page.locator('#detail-add')).toBeEnabled();
+   await page.locator('#detail-dialog [data-close]').click();
+   await expect(plain.locator('[data-add="8001"]')).toHaveText(/Adicionar/);
+ }
+ expect(state.writes).toBe(0);
+});

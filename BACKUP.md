@@ -22,6 +22,14 @@ após a saída bem-sucedida do script e mantém a retenção de 30 dias.
   intervalo com a mesma contagem pode conter alterações administrativas
   com a mesma cardinalidade: a coleta completa semanal revalida o
   conteúdo; após alterações manuais dispare uma coleta completa.
+- **Paginação consistente de Storage:** cada bucket é enumerado por páginas
+  limitadas, com duas listagens completas concordantes antes de coletar os
+  objetos e uma nova comparação após a coleta. Se inclusões ou exclusões
+  deslocarem offsets, a enumeração reinicia (até quatro tentativas); nunca
+  ignora itens duplicados ou ausentes. Mudanças persistentes ou divergências
+  durante a coleta interrompem a execução sem publicar manifesto. Essa
+  proteção não é um snapshot transacional do Storage; para restauração
+  crítica, execute uma coleta em janela estável e verifique o artefato.
 - As demais tabelas são relidas a cada execução, com validação da
   contagem inicial/final; jamais presumimos que sejam append-only.
   Imagens com versão/tamanho conhecidos reaproveitam a cópia criptografada
