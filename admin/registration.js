@@ -5,7 +5,7 @@ import { ensureClassification,applyClassifications,classificationReview } from '
 import { money,normalize } from '../catalog-utils.js';
 import {collectAgentProducts} from '../registration-agent-utils.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNew,setView,notify,onImported=()=>{}}) {
+export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNew,setView,notify,onImported=()=>{},relational=null}) {
   const root=document.createElement('section');root.id='registration-view';root.className='view';root.hidden=true;
   root.innerHTML=`<section class="panel registration-intro"><p class="eyebrow">CADASTRO INTELIGENTE 2.0</p><h2>Importar da Trier</h2><p>Consulte a filial 2, selecione e revise. Nada é cadastrado ou publicado automaticamente.</p>
     <form data-search-form class="registration-search"><label>Buscar por<select name="mode"><option value="code">Código reduzido</option><option value="ean">EAN / leitor</option><option value="name">Nome</option><option value="browse">Listar produtos</option></select></label><label>Consulta<input name="query" maxlength="650" autocomplete="off" placeholder="Código(s), EAN ou nome"></label><label class="feature-check"><input name="activeOnly" type="checkbox" checked> Somente ativos na Trier</label><button class="button red" type="submit">Consultar Trier</button><button type="button" class="button white" data-scan>Usar câmera para EAN</button></form>
@@ -18,7 +18,10 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
   root.after(reviewRoot);
   const dialog=document.createElement('dialog');dialog.className='registration-dialog';dialog.setAttribute('aria-label','Revisar importação da Trier');document.body.append(dialog);
   const $=s=>root.querySelector(s), rs=s=>reviewRoot.querySelector(s), status=t=>$('[data-import-status]').textContent=t;
-  const selected=new Map();let rows=[],offset=0,previous=[],nextOffset=0,hasMore=false,busy=false,prepared=[],member=null,reviewRows=[];
+  const selected=new Map();let context=null;const localCatalog=()=>context||getCatalog();const brands=()=>context?.brands||localCatalog().products.map(p=>p.brand);
+  async function loadContext(items){if(relational)context=await relational.context(items);}
+  let rows=[],offset=0,previous=[],nextOffset=0,hasMore=false,busy=false,prepared=[],member=null,reviewRows=[],reviewContext=null,reviewOffset=0,historyOffset=0;
+  const reviewCatalog=()=>relational&&reviewContext?{...getCatalog(),products:reviewContext.rows.map(r=>r.produto)}:getCatalog();
   const searchForm=$('[data-search-form]');
   const request=(action,body={})=>invokeAdminRequest(client,'trier-api',{body:{action,...body}});
   const showError=e=>e.requiresLogin?e.message:'Não foi possível concluir a consulta na Trier. Seu catálogo e a seleção foram preservados. Tente novamente.';
@@ -33,7 +36,7 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
   async function search(newOffset=0){
     if(busy)return;lock(true);status('Consultando a Trier pelo backend…');
     try{const result=await request('registration-search',{...params(),offset:newOffset});offset=newOffset;nextOffset=result.nextOffset;hasMore=result.hasMore;
-      rows=result.rows.map(r=>({...r,suggestion:suggestRegistration(r,getCatalog().categories,getCatalog().products.map(p=>p.brand)),duplicates:findDuplicates(r,getCatalog().products)}));
+      if(relational){rows=[];for(let i=0;i<result.rows.length;i+=30){const part=result.rows.slice(i,i+30);await loadContext(part);rows.push(...part.map(r=>({...r,suggestion:suggestRegistration(r,localCatalog().categories,brands()),duplicates:findDuplicates({...r,trier:{id:r.externalId||r.shortCode}},localCatalog().products)})));}}else rows=result.rows.map(r=>({...r,suggestion:suggestRegistration(r,localCatalog().categories,brands()),duplicates:findDuplicates(r,localCatalog().products)}));
       for(const [sel,values] of [['[data-brand]',rows.map(r=>r.suggestion.brand)],['[data-category]',rows.map(r=>r.suggestion.category)]]){const control=$(sel),value=control.value;control.innerHTML='<option value="">Todas</option>'+[...new Set(values.filter(Boolean))].map(s=>`<option>${esc(s)}</option>`).join('');control.value=value;}
       status(`${rows.length} resultados nesta página. ${result.stale?'Cache antigo: não é confirmação atual. ':''}${result.note||''}`);
     }catch(e){status(showError(e));}finally{lock(false);draw();}
@@ -44,6 +47,7 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
   function selectPage(){for(const r of filtered())selected.set(r.shortCode,r);draw();}
   $('[data-select-page]').onclick=selectPage;$('[data-clear]').onclick=()=>{selected.clear();draw();};
   $('[data-select-all]').onclick=async()=>{
+    if(relational){selectPage();status('Seleção limitada à página atual. Revise até 30 itens por vez.');return;}
     if(busy)return;lock(true);let cursor=0,count=0;const settings=params(),brand=$('[data-brand]').value,category=$('[data-category]').value;
     try{do{status(`Selecionando resultados filtrados… ${count} registros examinados (limite 2.000).`);const result=await request('registration-search',{...settings,offset:cursor});if(result.stale)throw Error();
       for(const r of result.rows){const suggestion=suggestRegistration(r,getCatalog().categories,getCatalog().products.map(p=>p.brand));if((!brand||brand===suggestion.brand)&&(!category||category===suggestion.category))selected.set(r.shortCode,r);}
@@ -53,8 +57,8 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
   root.addEventListener('change',e=>{const code=e.target.dataset.select;if(!code)return;if(e.target.checked)selected.set(code,rows.find(r=>r.shortCode===code));else selected.delete(code);draw();});
   root.addEventListener('click',e=>{const b=e.target.closest('[data-existing]');if(b){setView('products');onEdit(Number(b.dataset.existing));}});
   async function prepare({onProgress=()=>{}}={}){
-    if(busy||!selected.size)return;lock(true);prepared=[];
-    try{await reload();const codes=[...selected.keys()];for(let i=0;i<codes.length;i+=30){status(`Validando preços, estoque e promoções: ${i} de ${codes.length}…`);onProgress({found:codes.length,validated:i});const result=await request('registration-preview',{codes:codes.slice(i,i+30)});prepared.push(result);}
+    if(busy||!selected.size)return;if(relational&&selected.size>100){status('Selecione até 100 itens; serão revisados em lotes de 30.');return;}lock(true);prepared=[];
+    try{await reload();const codes=[...selected.keys()];for(let i=0;i<codes.length;i+=30){status(`Validando preços, estoque e promoções: ${i} de ${codes.length}…`);onProgress({found:codes.length,validated:i});const result=await request('registration-preview',{codes:codes.slice(i,i+30)});if(relational)result.context=await relational.context(result.rows);prepared.push(result);}
       renderPreview();dialog.showModal();status('Confira os itens. Novos produtos serão rascunhos inativos e pendentes de foto.');
     }catch(e){status(showError(e));throw e;}finally{lock(false);draw();}
   }
@@ -62,18 +66,23 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
   function renderPreview(){
     dialog.innerHTML=`<div class="editor-body"><div class="panel-heading"><h2>Revisar importação da Trier</h2><button class="text-button" data-close>Cancelar</button></div><p>As sugestões de conteúdo são baseadas em regras e nos atributos retornados pela Trier. Confira cada campo. O fabricante/laboratório não é presumido como marca.</p><p>Sem foto confiável, o produto fica inativo com indicação de foto pendente. Publicação e ativação continuam separadas.</p>
     ${prepared.flatMap((batch,bi)=>batch.rows.map((r,ri)=>{
-      const suggestion=suggestRegistration(r,getCatalog().categories,getCatalog().products.map(p=>p.brand)),dups=findDuplicates({...r,trier:{id:r.externalId}},getCatalog().products),exact=dups.find(d=>d.exact);
+      const ctx=batch.context||getCatalog(),suggestion=suggestRegistration(r,ctx.categories,ctx.brands||ctx.products.map(p=>p.brand)),dups=findDuplicates({...r,trier:{id:r.externalId||r.shortCode}},ctx.products),exact=dups.find(d=>d.exact);
       return `<fieldset data-choice="${bi}:${ri}"><legend>${esc(r.name)} · Código ${esc(r.shortCode)}</legend><p>Filial 2 · ${r.active?'Ativo':'Inativo'} · Estoque ${r.stockQuantity} · ${r.discountStatus==='checked'?(r.regularPriceCents?'De '+money(r.regularPriceCents)+' / ':'')+'Por '+(r.priceCents?money(r.priceCents):'Indisponível'):'Preço de referência: '+(r.priceCents?money(r.priceCents):'Indisponível')}<br>Promoção: ${r.discountStatus==='checked'?'verificada, sem reaplicar percentual':'não confirmada; item bloqueado para importação automática. Revise manualmente'} · ${esc(new Date(r.fetchedAt).toLocaleString('pt-BR'))}</p>
-      ${dups.length?`<div class="registration-comparison"><strong>Comparação com cadastros existentes</strong>${dups.map(d=>{const p=getCatalog().products.find(p=>p.id===d.productId);return `<p>${esc(d.name)} · ${esc(d.size||'')} · ${esc(d.reasons.join(', '))}<br>Atual: ${money(p.priceCents)} · código ${esc(p.shortCode||p.variants.find(v=>v.id===d.variantId)?.shortCode||'')}<button class="text-button" type="button" data-edit-duplicate="${p.id}">Editar existente</button></p>`;}).join('')}</div>`:''}
-      <div class="form-grid"><label>Ação<select name="mode" ${r.discountStatus!=='checked'?'data-price-unconfirmed disabled':''}><option value="skip" ${exact||r.discountStatus!=='checked'?'selected':''}>Ignorar / cancelar este item</option><option value="new" ${exact||r.discountStatus!=='checked'?'disabled':'selected'}>Criar rascunho separado</option><option value="update" ${exact?'':'disabled'}>Atualizar vínculo existente</option><option value="variant" ${exact?'disabled':''}>Vincular como nova variante</option></select></label><label>Produto existente (atualização ou variante)<select name="productId">${getCatalog().products.map(p=>`<option value="${p.id}" ${p.id===exact?.productId?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
+      ${dups.length?`<div class="registration-comparison"><strong>Comparação com cadastros existentes</strong>${dups.map(d=>{const p=ctx.products.find(p=>p.id===d.productId);return `<p>${esc(d.name)} · ${esc(d.size||'')} · ${esc(d.reasons.join(', '))}<br>Atual: ${money(p.priceCents)} · código ${esc(p.shortCode||p.variants.find(v=>v.id===d.variantId)?.shortCode||'')}<button class="text-button" type="button" data-edit-duplicate="${p.id}">Editar existente</button></p>`;}).join('')}</div>`:''}
+      <div class="form-grid"><label>Ação<select name="mode" ${r.discountStatus!=='checked'?'data-price-unconfirmed disabled':''}><option value="skip" ${exact||r.discountStatus!=='checked'?'selected':''}>Ignorar / cancelar este item</option><option value="new" ${exact||r.discountStatus!=='checked'?'disabled':'selected'}>Criar rascunho separado</option><option value="update" ${exact?'':'disabled'}>Atualizar vínculo existente</option><option value="variant" ${exact?'disabled':''}>Vincular como nova variante</option></select></label><label>Produto existente (atualização ou variante)<select name="productId">${ctx.products.map(p=>`<option value="${p.id}" ${p.id===exact?.productId?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>${relational?`<label>Buscar outro produto para vincular<input data-target-query maxlength="160" placeholder="Nome ou código"><button type="button" class="button white" data-target-search>Buscar até 30 produtos</button><small data-target-status></small></label>`:''}
       <input type="hidden" name="variantId" value="${exact?.variantId||''}"><label>Nome sugerido<input name="name" maxlength="120" value="${esc(suggestion.name)}"></label><label>Marca sugerida<input name="brand" maxlength="80" value="${esc(suggestion.brand)}"></label><label>Apresentação<input name="detail" maxlength="160" value="${esc(suggestion.detail)}"></label><label>Categoria<input name="category" list="registration-categories" maxlength="160" value="${esc(suggestion.category)}"></label><label>Subcategoria<input name="subcategory" maxlength="160" value="${esc(suggestion.subcategory)}"></label><label>Tamanho (fralda ou nova variante)<input name="size" maxlength="15" value="${esc(suggestion.size)}"></label><label>Quantidade por pacote (fralda ou variante)<input name="packageQuantity" type="number" min="1"></label></div>
       <label class="feature-check"><input name="confirmSeparate" type="checkbox"> Conferi possíveis semelhanças e são produtos diferentes</label><label class="feature-check"><input name="updateCommercial" type="checkbox" ${r.discountStatus!=='checked'?'data-price-unconfirmed disabled':''}> Confirmo atualizar preço e quantidade do vínculo existente com esta consulta da Trier (nome, foto, categoria e marca serão preservados)</label><p class="muted">${esc(suggestion.confidence==='review'?'Baixa confiança: escolha a categoria manualmente.':suggestion.reason)}</p></fieldset>`;
     })).join('')}<datalist id="registration-categories">${getCatalog().categories.map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist><p role="status" data-commit-status></p><button class="button red" data-commit>Confirmar importação no rascunho</button></div>`;
     dialog.querySelector('[data-close]').onclick=()=>{if(!busy)dialog.close();};dialog.querySelector('[data-commit]').onclick=commit;
+    if(relational)dialog.querySelectorAll('[data-target-search]').forEach(b=>b.onclick=async()=>{
+      const node=b.closest('fieldset'),q=node.querySelector('[data-target-query]').value.trim(),status=node.querySelector('[data-target-status]'),select=node.querySelector('[name="productId"]');
+      if(!q){status.textContent='Informe nome ou código.';return;}
+      b.disabled=true;try{const result=await relational.targets(q);for(const p of result.rows){if(!Array.from(select.options).some(o=>o.value===String(p.id)))select.append(new Option(p.nome,p.id));}status.textContent=result.total>30?'Refine a busca; 30 primeiros resultados.':result.rows.length+' produto(s) encontrado(s).';}catch(e){status.textContent=e.message;}finally{b.disabled=false;}
+    });
     dialog.querySelectorAll('[data-edit-duplicate]').forEach(b=>b.onclick=()=>{dialog.close();setView('products');onEdit(Number(b.dataset.editDuplicate));});
   }
-  const recoveryKey=()=>`dv-registration-recovery:${member?.userId||''}`;
-  async function sendBatch(payload){try{localStorage.setItem(recoveryKey(),JSON.stringify(payload));}catch{}const result=await adminAction('registration-commit',payload);try{localStorage.removeItem(recoveryKey());}catch{}return result;}
+  const recoveryKey=()=>`dv-registration-recovery${relational?'-relational':''}:${member?.userId||''}`;
+  async function sendBatch(payload){try{localStorage.setItem(recoveryKey(),JSON.stringify(payload));}catch{}const result=await adminAction(relational?'relational-registration-commit':'registration-commit',payload);try{localStorage.removeItem(recoveryKey());}catch{}return result;}
   async function commit(){
     if(busy)return;lock(true);const message=dialog.querySelector('[data-commit-status]');let completed=0;
     try{
@@ -92,7 +101,7 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
     finally{lock(false);draw();}
   }
   const recover=document.createElement('button');recover.type='button';recover.className='button white';recover.textContent='Recuperar importação';root.querySelector('.registration-actions').append(recover);
-  recover.onclick=async()=>{if(busy)return;let payload;try{payload=JSON.parse(localStorage.getItem(recoveryKey()));}catch{}if(!payload){status('Nenhuma importação pendente neste navegador.');return;}lock(true);try{const check=await adminAction('registration-result',{batchId:payload.batchId});const result=check.completed?check:await sendBatch(payload);localStorage.removeItem(recoveryKey());await reload();status(`Importação recuperada: ${result.report.length} itens. Revise o rascunho.`);dialog.close();onImported();}catch(e){status(e.message);}finally{lock(false);draw();}};
+  recover.onclick=async()=>{if(busy)return;let payload;try{payload=JSON.parse(localStorage.getItem(recoveryKey()));}catch{}if(!payload){status('Nenhuma importação pendente neste navegador.');return;}lock(true);try{const check=await adminAction(relational?'relational-registration-result':'registration-result',{batchId:payload.batchId});const result=check.completed?check:await sendBatch(payload);localStorage.removeItem(recoveryKey());await reload();status(`Importação recuperada: ${result.report.length} itens. Revise o rascunho.`);dialog.close();onImported();}catch(e){status(e.message);}finally{lock(false);draw();}};
   async function scan(){
     if(!('BarcodeDetector' in window)){status('Leitura automática pela câmera indisponível neste navegador. Use leitor externo ou digite o EAN.');return;}
     let stream;const camera=document.createElement('dialog');camera.className='registration-dialog';camera.innerHTML='<h2>Escanear EAN</h2><video autoplay playsinline muted style="width:100%"></video><p role="status">Aponte para o código de barras.</p><button class="button white">Fechar câmera</button>';document.body.append(camera);
@@ -101,32 +110,41 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
     catch{close();status('Não foi possível ler a câmera. Confira a permissão ou digite o EAN.');}
   }
   $('[data-scan]').onclick=scan;
-  async function analyze(){
-    try{await reload();let inventory=[],error=false;try{inventory=(await adminAction('registration-inventory')).inventory||[];}catch{error=true;}reviewRows=reviewRegistration(getCatalog(),inventory);
+  if(relational){const nav=document.createElement('div');nav.className='registration-actions';nav.innerHTML='<button class="button white" data-review-prev>Anterior</button><span data-review-page></span><button class="button white" data-review-next>Próxima página</button>';rs('[data-review-list]').before(nav);rs('[data-review-prev]').onclick=()=>analyze(Math.max(0,reviewOffset-10));rs('[data-review-next]').onclick=()=>analyze(reviewOffset+10);}
+  async function analyze(target=reviewOffset){
+    try{await reload();let inventory=[],error=false;if(relational){reviewContext=await relational.review(target);if(reviewContext.version!==getVersion())throw Error('Catálogo alterado durante análise.');reviewOffset=target;reviewRows=reviewContext.issues;rs('[data-review-page]').textContent='Página '+(Math.floor(reviewOffset/10)+1)+' de '+Math.max(1,Math.ceil(reviewContext.total/10));rs('[data-review-prev]').disabled=reviewOffset===0;rs('[data-review-next]').disabled=reviewOffset+10>=reviewContext.total;}
+      else{try{inventory=(await adminAction('registration-inventory')).inventory||[];}catch{error=true;}reviewRows=reviewRegistration(getCatalog(),inventory);}
       rs('[data-review-list]').innerHTML=reviewRows.map(r=>`<article class="registration-issue"><input type="checkbox" data-review-id="${r.id}" aria-label="Revisar ${esc(r.name)}"><div><strong>${esc(r.name)}</strong><p>${r.issues.map(i=>esc(i.label)).join(' · ')}</p><small>Sugestão: ${esc(r.suggestion.category||'Revisão manual')} / ${esc(r.suggestion.subcategory||'—')} · ${esc(r.suggestion.brand||'Marca não identificada')}</small></div><button class="text-button" data-review-edit="${r.id}">Corrigir individualmente</button></article>`).join('')||'<p>Nenhuma pendência encontrada nestas verificações.</p>';
       const names=new Map(),duplicates=[];for(const c of getCatalog().categories){const key=normalize(c.name).trim();if(names.has(key))duplicates.push(`${names.get(key)} / ${c.name}`);else names.set(key,c.name);const subs=new Set();for(const s of c.subcategories){const k=normalize(s.name).trim();if(subs.has(k))duplicates.push(`${c.name} → ${s.name}`);subs.add(k);}}
-      rs('[data-review-status]').textContent=`${reviewRows.length} produtos para revisar. ${duplicates.length?'Categorias/subcategorias possivelmente duplicadas: '+duplicates.join('; ')+'. Revise no gerenciador de Categorias. ':''}${error?'Não foi possível consultar o cache privado de sincronização; use o status da integração.':''}`;
+      rs('[data-review-status]').textContent=`${reviewRows.length} produtos para revisar${relational?' nesta página':''}. ${duplicates.length?'Categorias/subcategorias possivelmente duplicadas: '+duplicates.join('; ')+'. Revise no gerenciador de Categorias. ':''}${error?'Não foi possível consultar o cache privado de sincronização; use o status da integração.':''}`;
     }catch(e){rs('[data-review-status]').textContent=e.message;}
   }
-  rs('[data-review-refresh]').onclick=analyze;
+  rs('[data-review-refresh]').onclick=()=>analyze(reviewOffset);
   reviewRoot.onclick=e=>{const b=e.target.closest('[data-review-edit]');if(b){setView('products');onEdit(Number(b.dataset.reviewEdit));}};
   rs('[data-apply-suggestions]').onclick=async()=>{
     const ids=[...reviewRoot.querySelectorAll('[data-review-id]:checked')].map(n=>Number(n.dataset.reviewId));
     if(!ids.length||!confirm(`Aplicar sugestões de marca/apresentação vazias e classificações não protegidas para ${ids.length} produtos? Preço, estoque e identificação serão preservados.`))return;
-    try{const next=structuredClone(getCatalog());const rows=classificationReview(next).filter(r=>ids.includes(r.id)&&!r.review&&!r.locked);let result=rows.length?applyClassifications(next,rows):next;
-      for(const p of result.products.filter(p=>ids.includes(p.id))){const s=suggestRegistration(p,result.categories,result.products.map(p=>p.brand));if(!p.brand&&s.brand)p.brand=s.brand;if(!p.detail&&s.detail)p.detail=s.detail;}
-      await save(result);await analyze();rs('[data-review-status]').textContent='Sugestões conferidas e salvas no rascunho.';
+    try{const next=structuredClone(reviewCatalog());const rows=classificationReview(next).filter(r=>ids.includes(r.id)&&!r.review&&!r.locked);let result=rows.length?applyClassifications(next,rows):next;
+      for(const p of result.products.filter(p=>ids.includes(p.id))){const s=suggestRegistration(p,result.categories,reviewContext?.brands||result.products.map(p=>p.brand));if(!p.brand&&s.brand)p.brand=s.brand;if(!p.detail&&s.detail)p.detail=s.detail;}
+      await (relational?relational.saveReview(result,reviewContext):save(result));await analyze();rs('[data-review-status]').textContent='Sugestões conferidas e salvas no rascunho.';
     }catch(e){rs('[data-review-status]').textContent=e.message;}
   };
   rs('[data-ignore-suggestions]').onclick=async()=>{const ids=[...reviewRoot.querySelectorAll('[data-review-id]:checked')].map(n=>Number(n.dataset.reviewId));if(!ids.length)return;
-    try{const next=structuredClone(getCatalog());for(const p of next.products.filter(p=>ids.includes(p.id))){const issue=reviewRows.find(r=>r.id===p.id);p.reviewIgnores=issue.issues.map(i=>({key:i.key,fingerprint:JSON.stringify([p.name,p.brand,p.category,p.subcategory,p.imageUrl,p.shortCode,p.ean,p.variants])}));}await save(next);await analyze();}catch(e){rs('[data-review-status]').textContent=e.message;}};
-  rs('[data-history]').onclick=async()=>{const {data,error}=await client.from('registration_history').select('id,product_id,actor_id,catalog_version,before_product,after_product,created_at').order('id',{ascending:false}).limit(50);rs('[data-history-list]').innerHTML=error?'<p>Histórico indisponível.</p>':(data||[]).map(h=>`<details><summary>${esc(h.after_product?.name||h.before_product?.name)} · versão ${h.catalog_version} · ${esc(new Date(h.created_at).toLocaleString('pt-BR'))}</summary><p>Responsável: ${esc(h.actor_id||'Sistema')}</p><pre>${esc(JSON.stringify({antes:h.before_product,depois:h.after_product},null,2))}</pre></details>`).join('')||'<p>Nenhuma alteração registrada após a instalação.</p>';};
+    try{const next=structuredClone(reviewCatalog());for(const p of next.products.filter(p=>ids.includes(p.id))){const issue=reviewRows.find(r=>r.id===p.id);p.reviewIgnores=issue.issues.map(i=>({key:i.key,fingerprint:JSON.stringify([p.name,p.brand,p.category,p.subcategory,p.imageUrl,p.shortCode,p.ean,p.variants])}));}await (relational?relational.saveReview(next,reviewContext):save(next));await analyze();}catch(e){rs('[data-review-status]').textContent=e.message;}};
+  async function reviewHistory(offset=0){
+    const r=await adminAction('relational-registration-history',{offset});historyOffset=offset;const list=rs('[data-history-list]');
+    list.innerHTML=r.rows.map(h=>`<details data-history-id="${h.id}"><summary>${esc(h.name)} · versão ${h.catalog_version} · ${esc(new Date(h.created_at).toLocaleString('pt-BR'))}</summary><p>Responsável: ${esc(h.actor_id||'Sistema')}</p><pre>Abra para consultar esta alteração.</pre></details>`).join('')||'<p>Nenhuma alteração nesta página.</p>';
+    list.querySelectorAll('details').forEach(d=>d.ontoggle=async()=>{if(!d.open||d.dataset.loaded)return;try{const detail=await adminAction('relational-registration-history-detail',{id:Number(d.dataset.historyId)});d.querySelector('pre').textContent=JSON.stringify({antes:detail.before_product,depois:detail.after_product},null,2);d.dataset.loaded='1';}catch(e){d.querySelector('pre').textContent=e.message;}});
+    list.insertAdjacentHTML('beforeend',`<button class="button white" data-history-prev ${offset===0?'disabled':''}>Anterior</button><button class="button white" data-history-next ${offset+20>=r.total?'disabled':''}>Próxima</button>`);
+    list.querySelector('[data-history-prev]').onclick=()=>reviewHistory(Math.max(0,historyOffset-20));list.querySelector('[data-history-next]').onclick=()=>reviewHistory(historyOffset+20);
+  }
+  rs('[data-history]').onclick=async()=>{if(relational){try{await reviewHistory(0);}catch(e){rs('[data-history-list]').textContent=e.message;}return;}const {data,error}=await client.from('registration_history').select('id,product_id,actor_id,catalog_version,before_product,after_product,created_at').order('id',{ascending:false}).limit(50);rs('[data-history-list]').innerHTML=error?'<p>Histórico indisponível.</p>':(data||[]).map(h=>`<details><summary>${esc(h.after_product?.name||h.before_product?.name)} · versão ${h.catalog_version} · ${esc(new Date(h.created_at).toLocaleString('pt-BR'))}</summary><p>Responsável: ${esc(h.actor_id||'Sistema')}</p><pre>${esc(JSON.stringify({antes:h.before_product,depois:h.after_product},null,2))}</pre></details>`).join('')||'<p>Nenhuma alteração registrada após a instalação.</p>';};
   dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
   async function prepareAgent(count,onProgress,cancelled){
     if(!['admin','owner'].includes(member?.role))throw Error('Esta operação é exclusiva da administração.');
     if(busy||dialog.open)throw Error('Conclua ou cancele a revisão atual antes de iniciar outra operação.');
     lock(true);let result;
-    try{await reload();result=await collectAgentProducts({count,catalog:structuredClone(getCatalog()),lookup:p=>request('registration-search',p),onProgress,cancelled});
+    try{await reload();result=await collectAgentProducts({count,catalog:structuredClone(getCatalog()),lookup:p=>request('registration-search',p),lookupContext:relational?relational.context:null,onProgress,cancelled});
       if(!result.cancelled){selected.clear();for(const r of result.rows)selected.set(r.shortCode,r);}
     }finally{lock(false);draw();}
     if(result.cancelled||!result.rows.length)return result;

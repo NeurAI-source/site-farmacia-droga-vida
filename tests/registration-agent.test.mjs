@@ -27,3 +27,10 @@ test('cancellation and repetitive provider pages are bounded without writes',asy
 test('a stop requested during the current lookup is honored before review',async()=>{
  let stop=false;const result=await collectAgentProducts({count:10,catalog,cancelled:()=>stop,lookup:async()=>{stop=true;return {rows:[row(1)],nextOffset:1,hasMore:false};}});assert.equal(result.cancelled,true);
 });
+
+test('agent skips exact matches using bounded relational contexts and never needs full catalog',async()=>{
+ const rows=[{shortCode:'00123',name:'SHAMPOO DOVE 250 ML',active:true,externalId:'x'},{shortCode:'456',name:'SHAMPOO DOVE 250 ML',active:true,externalId:'y'}];
+ const cats=[{name:'Cabelos',subcategories:[{name:'Shampoos e condicionadores'}]}];let contextCalls=0;
+ const result=await collectAgentProducts({count:10,catalog:{categories:cats,products:[]},lookup:async()=>({rows,nextOffset:2,hasMore:false}),lookupContext:async part=>{contextCalls++;assert.ok(part.length<=30);return {products:[{id:1,name:'Outro',shortCode:'123',variants:[]}]};}});
+ assert.equal(contextCalls,1);assert.equal(result.duplicates,1);assert.deepEqual(result.rows.map(r=>r.shortCode),['456']);
+});

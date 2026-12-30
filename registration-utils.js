@@ -51,9 +51,10 @@ export function findDuplicates(candidate,products,excludeId) {
   }
   return matches;
 }
-export function buildRegistration(catalog,rows,choices,now=new Date().toISOString()) {
-  const next=structuredClone(catalog),report=[];let nextId=Math.max(0,...next.products.map(p=>p.id))+1;
-  let variantId=Math.max(0,...next.products.flatMap(p=>(p.variants||[]).map(v=>v.id)))+1;
+export function buildRegistration(catalog,rows,choices,now=new Date().toISOString(), allocation=null) {
+  const next=structuredClone(catalog),report=[];let nextId=allocation?.nextId??Math.max(0,...next.products.map(p=>p.id))+1;
+  let variantId=allocation?.nextVariantId??Math.max(0,...next.products.flatMap(p=>(p.variants||[]).map(v=>v.id)))+1;
+  let position=allocation?.baseCount??next.products.length;
   const seen=new Set();
   for(const choice of choices){
     const r=rows.find(r=>codeKey(r.shortCode)===codeKey(choice.code));
@@ -63,7 +64,7 @@ export function buildRegistration(catalog,rows,choices,now=new Date().toISOStrin
     // A failed discount query must not erase an existing promotion or create
     // a new listing at a possibly incorrect price. Skip or use manual review.
     if(r.discountStatus!=='checked'||(r.regularPriceCents!=null&&(!Number.isSafeInteger(r.regularPriceCents)||r.regularPriceCents<=r.priceCents)))throw Error(`Preço promocional não confirmado para ${r.shortCode}. Ignore este item e revise manualmente antes de importar.`);
-    const suggestion=suggestRegistration(r,next.categories,next.products.map(p=>p.brand));
+    const suggestion=suggestRegistration(r,next.categories,allocation?.brands??next.products.map(p=>p.brand));
     const candidate={name:r.name,shortCode:r.shortCode,ean:r.ean||'',trier:{id:r.externalId||r.shortCode}};
     const duplicates=findDuplicates(candidate,next.products);
     const exact=duplicates.filter(d=>d.exact);
@@ -94,7 +95,7 @@ export function buildRegistration(catalog,rows,choices,now=new Date().toISOStrin
     const cat=existing?.name||category;const sub=existing?.subcategories.find(s=>words(s.name)===words(subcategory))?.name||subcategory;
     ensureClassification(next,cat,sub);
     const p={id:nextId++,name:String(choice.name||suggestion.name||r.name).trim(),shortCode:r.shortCode,ean:r.ean||'',brand:String(choice.brand??suggestion.brand),detail:String(choice.detail??suggestion.detail),category:cat,subcategory:sub,imageUrl:PENDING_IMAGE,imagePending:true,
-      priceCents:r.priceCents,oldPriceCents:r.regularPriceCents||0,stockQuantity:Math.max(0,r.stockQuantity),badge:'',active:false,featured:false,availableStore1:false,availableStore2:true,variants:[],tone:'amber',sortOrder:next.products.length,createdAt:now,updatedAt:now,trier:source,
+      priceCents:r.priceCents,oldPriceCents:r.regularPriceCents||0,stockQuantity:Math.max(0,r.stockQuantity),badge:'',active:false,featured:false,availableStore1:false,availableStore2:true,variants:[],tone:'amber',sortOrder:position++,createdAt:now,updatedAt:now,trier:source,
       classification:{locked:true,source:'reviewed'},registration:{pending:true,source:'trier'},...(r.description?{content:{description:r.description.slice(0,2400)}}:{})};
     if(words(sub)==='fraldas'){
       const size=String(choice.size||suggestion.size||'').trim(),quantity=Number(choice.packageQuantity);
@@ -106,21 +107,21 @@ export function buildRegistration(catalog,rows,choices,now=new Date().toISOStrin
   }
   return {catalog:next,report};
 }
-export function reviewRegistration(catalog,inventory=[],now=Date.now()) {
+export function reviewRegistration(catalog,inventory=[],now=Date.now(),context=null) {
   return catalog.products.flatMap(p=>{
     const issues=[];const add=(key,label)=>{if(!p.reviewIgnores?.some(i=>i.key===key&&i.fingerprint===JSON.stringify([p.name,p.brand,p.category,p.subcategory,p.imageUrl,p.shortCode,p.ean,p.variants])))issues.push({key,label});};
     if(p.imagePending||!p.imageUrl||p.imageUrl===PENDING_IMAGE)add('image','Pendente de foto real');
     if(!p.category||!p.subcategory)add('category','Categoria ou subcategoria incompleta');
-    const proposed=suggestRegistration(p,catalog.categories,catalog.products.map(p=>p.brand));
+    const proposed=suggestRegistration(p,catalog.categories,context?.brands??catalog.products.map(p=>p.brand));
     if(!p.brand||proposed.brand&&words(proposed.brand)!==words(p.brand))add('brand','Marca para revisar');if(!p.detail)add('detail','Apresentação incompleta');
     for(const v of p.variants.length?p.variants:[p])if(!/^\d{1,12}$/.test(v.shortCode||''))add('code','Código Trier ausente ou inválido');
     if(p.variants.some(v=>!v.shortCode||!v.size||!v.packageQuantity||v.trier?.code&&codeKey(v.shortCode)!==codeKey(v.trier.code)))add('variants','Variação incompleta');
-    if(findDuplicates(p,catalog.products,p.id).length)add('duplicate','Possível duplicado: confira os identificadores');
+    if(findDuplicates(p,context?.products??catalog.products,p.id).length)add('duplicate','Possível duplicado: confira os identificadores');
     const linked=inventory.filter(r=>r.product_id===p.id);
     const identities=(p.variants.length?p.variants:[p]).filter(v=>/^\d{1,12}$/.test(v.shortCode||''));
     if(identities.some(v=>!linked.some(r=>(r.variant_id||0)===(v===p?0:v.id)&&(!r.trier_reduced_code||codeKey(r.trier_reduced_code)===codeKey(v.shortCode))&&Number.isFinite(Date.parse(r.last_trier_sync_at))&&now-Date.parse(r.last_trier_sync_at)<=3600000)))add('sync','Sincronização ausente, antiga ou apresentação sem vínculo');
     if(linked.some(r=>r.external_status==='invalid'||r.external_status==='error'))add('sync-error','Falha no item sincronizado: conferir integração');
-    return issues.length?[{id:p.id,name:p.name,issues,suggestion:suggestRegistration(p,catalog.categories,catalog.products.map(p=>p.brand))}]:[];
+    return issues.length?[{id:p.id,name:p.name,issues,suggestion:suggestRegistration(p,catalog.categories,context?.brands??catalog.products.map(p=>p.brand))}]:[];
   });
 }
 export function sortRegistrationProducts(products,by='brand') {

@@ -9,7 +9,9 @@ const publicationNotices = {
   failed: 'A publicação falhou. Os preços salvos foram preservados; consulte o histórico para tentar novamente.'
 };
 export async function requestPublication(db, env, actorId, version, fetcher = fetch) {
-  const id = checked(await db.rpc('catalog_request_publication', { actor_id: actorId, expected_version: version }));
+  const relational=env('CATALOG_RELATIONAL_RUNTIME_ENABLED')==='true';
+  if(relational&&!checked(await db.rpc('catalog_relational_runtime_active',{})))throw Error('O catálogo relacional ainda não foi ativado no banco.');
+  const id = checked(await db.rpc(relational?'catalog_request_relational_publication':'catalog_request_publication', { actor_id: actorId, expected_version: version }));
   return { id, ...await deliverPublication(db, env, id, fetcher) };
 }
 async function deliverPublication(db, env, id, fetcher) {
@@ -67,7 +69,9 @@ export async function reconcilePublication(db, env, job, fetcher = fetch) {
 }
 export async function neuraiAction({ body, db, user, env, fetcher = fetch }) {
   if (body.action === 'price-batch') {
-    const batch = checked(await db.rpc('neurai_save_batch', { actor_id: user.id, batch_id: body.batchId, expected_version: body.version, changes: body.rows, auto_publish: body.autoPublish === true, restores_id: body.restoresId || null, actor_email: user.email || null }));
+    const relational=env('CATALOG_RELATIONAL_RUNTIME_ENABLED')==='true';
+    if(relational&&!checked(await db.rpc('catalog_relational_runtime_active',{})))throw Error('O catálogo relacional ainda não foi ativado no banco.');
+    const batch = checked(relational?await db.rpc('catalog_relational_price_batch',{p_actor:user.id,p_batch:body.batchId,p_version:body.version,p_changes:body.rows,p_auto:body.autoPublish===true,p_restores:body.restoresId||null,p_email:user.email||null}):await db.rpc('neurai_save_batch', { actor_id: user.id, batch_id: body.batchId, expected_version: body.version, changes: body.rows, auto_publish: body.autoPublish === true, restores_id: body.restoresId || null, actor_email: user.email || null }));
     let delivery = {};
     if (batch.publication_id) {
       try { delivery = await deliverPublication(db, env, batch.publication_id, fetcher); } catch { delivery = { notice: 'Preços salvos. Não foi possível consultar a publicação; tente novamente pelo histórico.' }; }

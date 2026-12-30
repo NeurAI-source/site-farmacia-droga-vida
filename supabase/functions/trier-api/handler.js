@@ -17,6 +17,18 @@ export function createHandler(db, env, {background} = {}) { return async req => 
       const bulk = query.get('action') === 'inventory';
       const id = bulk ? '1' : query.get('productId');
       if (!id || !/^\d{1,15}$/.test(id)) return reply({error:'invalid_product_id'},400);
+      // After coordinated cutover, old clients may query a single published
+      // product safely. Never rebuild or return the whole inventory.
+      if(env('CATALOG_RELATIONAL_RUNTIME_ENABLED')==='true'){
+        const state=await db.rpc('catalog_relational_runtime_active',{});
+        if(state.error||state.data!==true)return reply({error:'catalog_unavailable'},503);
+        if(bulk)return reply({error:'use_paginated_catalog'},410);
+        const result=await db.rpc('catalog_relational_public_detail',{p_id:Number(id),p_store:env('TRIER_STORE_ID')});
+        if(result.error)return reply({error:'catalog_unavailable'},503);
+        const p=result.data;if(!p)return reply({error:'product_not_found'},404);
+        const targets=[{item:p,variantId:null},...(p.variants||[]).map(item=>({item,variantId:item.id}))];
+        return reply({inventory:targets.filter(({item})=>item.trierUpdatedAt).map(({item,variantId})=>({productId:p.id,variantId,stockQuantity:item.stockQuantity,available:item.trierAvailable,priceCents:item.priceCents,regularPriceCents:item.oldPriceCents,lastUpdatedAt:item.trierUpdatedAt,priceUpdatedAt:item.trierUpdatedAt}))});
+      }
       // Only published products are public; never expose private draft inventory.
       const {data:publication,error:pubError} = await db.from('publications').select('catalog').eq('status','published').order('draft_version',{ascending:false}).limit(1).maybeSingle();
       if (pubError) throw pubError;

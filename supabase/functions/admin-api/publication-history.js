@@ -45,7 +45,7 @@ export function catalogChanges(before, after) {
   }
   return {baselineAvailable:true,changes};
 }
-export async function publicationHistory({body,db,env,fetcher=fetch}) {
+export async function publicationHistory({body,db,env,fetcher=fetch,relational=false}) {
   const get=github(env,fetcher);
   if (body.action === 'publication-history') {
     const offset=Number(body.offset ?? 0);
@@ -99,6 +99,19 @@ export async function publicationHistory({body,db,env,fetcher=fetch}) {
       return {publication:cleanRun(run,runProgress(run,jobs.jobs || [])),files,filesAvailable,filesTruncated};
     }
     if(!uuid(body.id))throw Error('Publicação inválida.');
+    if(relational||env('CATALOG_RELATIONAL_RUNTIME_ENABLED')==='true'){
+      const offset=body.offset??0,changeOffset=body.changeOffset??0;let limit=body.limit??10;
+      if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(changeOffset)||changeOffset<0||!Number.isSafeInteger(limit)||limit<1||limit>20)throw Error('Página inválida.');
+      let r;
+      while(true){const result=await db.rpc('catalog_relational_publication_review',{p_publication:body.id,p_offset:offset,p_change_offset:changeOffset,p_limit:limit});
+        if(!result.error){r=result.data;break;}if(limit===1||!result.error.message?.includes('muito grande'))throw Error('Não foi possível consultar esta publicação.');limit=Math.max(1,Math.floor(limit/2));}
+      const before={...(r.priorMetadata||{}),products:r.changes.map(c=>c.before).filter(Boolean)},after={...(r.priorMetadata?r.metadata:{}),products:r.changes.map(c=>c.after).filter(Boolean)};
+      const changes=r.baselineVersion==null?[]:catalogChanges(before,after).changes;
+      const {dispatched_at,...publication}=r.publication;
+      return {publication:stageFallback({...publication,started_at:dispatched_at}),catalog:{categories:r.metadata.categories,products:r.products},
+        changes,baselineAvailable:r.baselineVersion!=null,baselineVersion:r.baselineVersion,paginated:true,total:r.total,active:r.active,
+        changeTotal:r.changeTotal,offset,changeOffset,limit};
+    }
     const row=check(await db.from('publications').select(`${fields},catalog`).eq('id',body.id).single());
     const prior=check(await db.from('publications').select('catalog,draft_version').eq('status','published').lt('draft_version',row.draft_version).order('draft_version',{ascending:false}).limit(1));
     const {catalog,...metadata}=row;

@@ -126,3 +126,24 @@ test('registration preview reuses regular branch discount from the product respo
  }});
  assert.equal(calls.length,1);assert.equal(result.rows[0].priceCents,1999);assert.equal(result.rows[0].regularPriceCents,2102);assert.equal(result.rows[0].discountStatus,'checked');assert.equal(saved.length,1);assert.equal(saved[0].actor_id,actor);assert.match(saved[0].key,/^preview:/);
 });
+
+test('relational registration allocates authoritative IDs from bounded context and sends only changed rows',async()=>{
+ const {relationalRegistrationAction}=await import('../supabase/functions/admin-api/registration-relational.js');
+ const requested={action:'relational-registration-commit',batchId:crypto.randomUUID(),version:500,previewId:'verified',choices:[{code:'123',mode:'new'}]};
+ const source={...row(),ean:'7891234567890'},calls=[];
+ const db={from(table){assert.ok(['registration_batches','trier_registration_cache'].includes(table));return {select(){return this;},eq(){return this;},maybeSingle:async()=>({data:table==='registration_batches'?null:{actor_id:actor,payload:{rows:[source]},expires_at:new Date(Date.now()+60000).toISOString()}})};},
+ async rpc(name,args){calls.push({name,args});if(name==='catalog_relational_registration_context')return {data:{version:500,metadata:{categories:base.categories},rows:[],nextId:1472,nextVariantId:2001,baseCount:1471,brands:['Dove']}};return {data:{version:501,report:args.p_report,completed:true}};}};
+ const r=await relationalRegistrationAction({body:requested,db,user:{id:actor},role:'admin'});
+ assert.equal(r.report[0].productId,1472);
+ assert.equal(calls[1].args.p_operations.length,1);const p=calls[1].args.p_operations[0].product;
+ assert.equal(p.id,1472);assert.equal(p.sortOrder,1471);assert.equal(p.active,false);assert.equal(p.imageUrl,PENDING_IMAGE);
+ assert.ok(!('products' in calls[1].args));assert.equal(calls[0].args.p_candidates.length,1);
+ await assert.rejects(()=>relationalRegistrationAction({body:requested,db,user:{id:actor},role:'editor'}),/administradores/);
+ await assert.rejects(()=>relationalRegistrationAction({body:{...requested,version:499},db,user:{id:actor},role:'admin'}),/mudou/);
+});
+
+test('page review can detect an exact duplicate outside the selected page',()=>{
+ const p=buildRegistration(small(),[row()],[{code:'123',mode:'new'}]).catalog.products[0];
+ const issues=reviewRegistration({...small(),products:[p]},[],Date.now(),{brands:['Dove'],products:[p,{...p,id:p.id+1}]});
+ assert.equal(issues.length,1);assert.ok(issues[0].issues.some(i=>i.key==='duplicate'));
+});

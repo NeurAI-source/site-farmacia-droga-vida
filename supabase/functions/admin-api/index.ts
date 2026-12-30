@@ -6,8 +6,10 @@ import { uploadProductImage } from './product-image.js';
 import { checked, dispatchNext, neuraiAction, requestPublication } from './publication.js';
 import { accessAction, accessActions } from './access.js';
 import { registrationAction, registrationActions } from './registration.js';
+import { relationalRegistrationAction, relationalRegistrationActions } from './registration-relational.js';
 import { photoSourceAction, photoActions } from './photo-sources.js';
 import { readJson, verifiedSession, panelQuota, RequestLimitError } from '../security.js';
+import { relationalCatalogAction, relationalCatalogActions } from './catalog-relational.js';
 // Photo lookup was approved for this deployment; a server variable can disable it.
 const env = (key: string) => Deno.env.get(key) ?? (key === 'PHOTO_OPENBEAUTY_ENABLED' ? 'true' : '');
 const origins = env('SITE_ORIGINS') || env('SITE_ORIGIN');
@@ -34,15 +36,51 @@ Deno.serve(async req => {
     const { data: member } = await db.from('team_members').select('role').eq('user_id', user.id).eq('active', true).single();
     if (!member) return reply({ error: 'Usuário não autorizado.' }, 403);
     await panelQuota(db, user.id);
+    let relationalAllowed: boolean | undefined;
+    const allowRelational=async()=>{
+      if(relationalAllowed!==undefined)return relationalAllowed;
+      if(env('CATALOG_RELATIONAL_STAGING_ENABLED')==='true'&&env('CATALOG_RELATIONAL_RUNTIME_ENABLED')!=='true')return relationalAllowed=true;
+      if(env('CATALOG_RELATIONAL_RUNTIME_ENABLED')!=='true')return relationalAllowed=false;
+      const state=await db.rpc('catalog_relational_runtime_active',{});
+      return relationalAllowed=(!state.error&&state.data===true);
+    };
     if (new URL(req.url).searchParams.get('action') === 'upload-product-image') {
+      if(new URL(req.url).searchParams.get('relational')==='1'&&(env('CATALOG_RELATIONAL_PHOTO_STAGING_ENABLED')!=='true'||!await allowRelational()))return reply({error:'Upload da cópia isolada desativado.'},403);
       return reply(await uploadProductImage(req, db, user));
     }
-    const body = await readJson(req, 50000);
-    if(photoActions.includes(body.action))return reply(await photoSourceAction({body,db,user,role:member.role,env}));
+    const relationalWrite=new URL(req.url).searchParams.get('relational-write')==='1';
+    if(relationalWrite&&!await allowRelational())return reply({error:'Catálogo relacional ainda não ativado.'},403);
+    const body = await readJson(req, relationalWrite?1750000:50000);
+    if(relationalWrite&&!['relational-catalog-write','relational-catalog-batch'].includes(body.action))return reply({error:'Ação inválida.'},400);
+    if(relationalCatalogActions.includes(body.action)){
+      if(!await allowRelational())return reply({error:'Catálogo relacional ainda não ativado.'},403);
+      try{return reply(await relationalCatalogAction({body,db,user,role:member.role}));}
+      catch(error){return reply({error:error instanceof Error?error.message:'Não foi possível concluir.'},409);}
+    }
+    if(relationalRegistrationActions.includes(body.action)){
+      if(!await allowRelational())return reply({error:'Catálogo relacional ainda não ativado.'},403);
+      try{return reply(await relationalRegistrationAction({body,db,user,role:member.role}));}
+      catch(error){return reply({error:error instanceof Error?error.message:'Não foi possível importar.'},409);}
+    }
+    if(typeof body.action==='string'&&body.action.startsWith('relational-photo-')&&photoActions.includes(body.action.slice(11))){
+      if(env('CATALOG_RELATIONAL_PHOTO_STAGING_ENABLED')!=='true'||!await allowRelational())return reply({error:'Fonte de fotos da cópia isolada desativada.'},403);
+      return reply(await photoSourceAction({body:{...body,action:body.action.slice(11)},db,user,role:member.role,env,relational:true}));
+    }
+    if(photoActions.includes(body.action)){
+      const runtime=env('CATALOG_RELATIONAL_RUNTIME_ENABLED')==='true';
+      if(runtime&&!await allowRelational())return reply({error:'Catálogo relacional ainda não ativado.'},403);
+      return reply(await photoSourceAction({body,db,user,role:member.role,env,relational:runtime}));
+    }
     if(registrationActions.includes(body.action)){
+      if(env('CATALOG_RELATIONAL_RUNTIME_ENABLED')==='true')return reply({error:'Use o cadastro relacional atualizado.'},409);
       if(!['admin','owner'].includes(member.role))return reply({error:'Somente administradores podem importar produtos.'},403);
       try{return reply(await registrationAction({body,db,user}));}
       catch(error){return reply({error:error instanceof Error?error.message:'Não foi possível importar.'},409);}
+    }
+    if(body.action==='relational-publication-detail'){
+      if(!await allowRelational())return reply({error:'Catálogo relacional ainda não ativado.'},403);
+      try{return reply(await publicationHistory({body:{...body,action:'publication-detail'},db,env,relational:true}));}
+      catch{return reply({error:'Não foi possível consultar esta publicação.'},409);}
     }
     if (['publication-history','publication-detail'].includes(body.action)) {
       try { return reply(await publicationHistory({body,db,env})); }

@@ -29,3 +29,9 @@ test('missing EAN, unavailable service and oversized metadata preserve all catal
  await assert.rejects(invoke(fakeDb(),{action:'photo-find',key:'1:0'},{fetcher:async()=>new Response('x'.repeat(270000))}),e=>e.status===413);
  db.catalog.products[0].ean='';assert.equal((await invoke(db,{action:'photo-find',key:'1:0'},{fetcher:()=>assert.fail()})).candidate,null);
 });
+test('relational photo source resolves only selected product ID and never reads global draft',async()=>{
+ const db=fakeDb(),from=db.from;db.from=function(t){assert.notEqual(t,'catalog_draft');return from.call(this,t);};
+ db.rpc=async(name,args)=>{assert.equal(name,'catalog_relational_detail');assert.deepEqual(args,{p_scope:'draft',p_id:1});return {data:{produto:db.catalog.products[0]}};};
+ const r=await invoke(db,{action:'photo-find',key:'1:0'},{relational:true,fetcher:async()=>Response.json(response())});
+ assert.equal(r.candidate.ean,ean);
+});

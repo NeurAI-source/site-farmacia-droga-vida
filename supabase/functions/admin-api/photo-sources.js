@@ -12,13 +12,13 @@ export function beautyCandidate(data,ean,now=Date.now()){
  const front=p.image_front_url.match(/\/(front_[a-z_-]+)\./)?.[1],image=p.images?.[front],author=p.images?.[image?.imgid]?.uploader;
  return {provider:'open-beauty-facts',ean,name:String(p.product_name||'').slice(0,160),brand:String(p.brands||'').slice(0,100),quantity:String(p.quantity||'').slice(0,80),imageUrl:p.image_front_url,sourceUrl:API+'/product/'+ean,license:'CC BY-SA 3.0',licenseUrl:LICENSE,attribution:String(author||'Open Beauty Facts e colaboradores').slice(0,160),fetchedAt:new Date(now).toISOString()};
 }
-export async function photoSourceAction({body,db,user,role,env,fetcher=fetch,now=Date.now()}){
+export async function photoSourceAction({body,db,user,role,env,fetcher=fetch,now=Date.now(),relational=false}){
  if(!canManageRegistration(role))throw new RequestLimitError('Somente administradores podem gerenciar esta operação.',403);
  const enabled=env('PHOTO_OPENBEAUTY_ENABLED')==='true';
  if(body.action==='photo-source-status')return {enabled,provider:'Open Beauty Facts',license:'CC BY-SA 3.0',limitPerMinute:10,note:enabled?'Busca por EAN exato; aprovação visual e atribuição obrigatórias.':'A fonte gratuita ainda não está habilitada no backend. Upload local continua disponível.'};
  if(!enabled)throw new RequestLimitError('Busca externa desativada. Use upload local ou solicite a configuração do backend após revisão.',409);
  if(typeof body.key!=='string'||!/^\d{1,15}:\d{1,15}$/.test(body.key))throw new RequestLimitError('Selecione um produto ou variação.',400);
- const draft=checked(await db.from('catalog_draft').select('catalog').eq('id',1).single());
+ const draft=relational?{catalog:{products:[checked(await db.rpc('catalog_relational_detail',{p_scope:'draft',p_id:Number(body.key.split(':')[0])}))?.produto].filter(Boolean)}}:checked(await db.from('catalog_draft').select('catalog').eq('id',1).single());
  const target=photoTargets(draft.catalog).find(t=>t.key===body.key);if(!target||!/^\d{8,14}$/.test(String(target.ean||'')))return {candidate:null,reason:'Sem EAN oficial neste produto/variação. Informe e valide o código antes de procurar a foto.'};
  const key='photo-obf:'+target.ean;
  let cached=checked(await db.from('trier_registration_cache').select('payload,expires_at').eq('key',key).maybeSingle());

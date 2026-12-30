@@ -3,7 +3,7 @@ import { suggestRegistration,findDuplicates } from '../registration-utils.js';
 import { money,normalize } from '../catalog-utils.js';
 
 // Convenience for the classic manual editor. No save, publication or ERP write.
-export function mountSimpleTrierLookup({form,dialog,request,getCatalog,getEditing,onEdit,onFilled,restoreCategory}) {
+export function mountSimpleTrierLookup({form,dialog,request,getCatalog,getEditing,onEdit,onFilled,restoreCategory,loadContext=null}) {
   const field=name=>form.elements.namedItem(name),codeInput=field('shortCode');
   const names=['name','ean','brand','detail','price','oldPrice','stockQuantity'];
   const tracked=[...names,'category','subcategory'];
@@ -13,8 +13,8 @@ export function mountSimpleTrierLookup({form,dialog,request,getCatalog,getEditin
   const applyButton=document.createElement('button');applyButton.type='button';applyButton.className='text-button';applyButton.textContent='Usar os dados encontrados';applyButton.hidden=true;
   const editButton=document.createElement('button');editButton.type='button';editButton.className='text-button';editButton.textContent='Editar cadastro existente';editButton.hidden=true;
   panel.append(lookupButton,status,applyButton,editButton);codeInput.closest('label').append(panel);
-  let generation=0,lastAttempt='',baseline={},dirty=new Set(),filled=new Map(),found=null,source=null,duplicate=null;
-  const hideResult=()=>{found=null;source=null;duplicate=null;applyButton.hidden=editButton.hidden=true;};
+  let context=null,generation=0,lastAttempt='',baseline={},dirty=new Set(),filled=new Map(),found=null,source=null,duplicate=null;
+  const hideResult=()=>{context=null;found=null;source=null;duplicate=null;applyButton.hidden=editButton.hidden=true;};
   const reset=()=>{generation++;lastAttempt='';dirty=new Set();filled.clear();hideResult();baseline=Object.fromEntries(tracked.map(n=>[n,field(n).value]));lookupButton.disabled=false;status.textContent='Ao sair do código reduzido, consultamos a filial 2. Cadastro e foto continuam manuais.';};
   document.addEventListener('dv-product-edit',reset);
   dialog.addEventListener('close',()=>{generation++;hideResult();});
@@ -29,7 +29,7 @@ export function mountSimpleTrierLookup({form,dialog,request,getCatalog,getEditin
     filled.clear();status.textContent='Termine o código reduzido e saia do campo para consultar.';
   });
   function classificationFor(row) {
-    const catalog=getCatalog(),suggestion=suggestRegistration(row,catalog.categories,catalog.products.map(p=>p.brand));
+    const catalog=context||getCatalog(),suggestion=suggestRegistration(row,catalog.categories,catalog.brands||catalog.products.map(p=>p.brand));
     if(suggestion.category)return suggestion;
     const key=s=>normalize(s||'').trim(),terms=[row.group,row.providerCategory].filter(Boolean).map(key);
     const matches=catalog.categories.filter(c=>terms.includes(key(c.name)));
@@ -87,8 +87,9 @@ export function mountSimpleTrierLookup({form,dialog,request,getCatalog,getEditin
       if(result.rows?.length!==1||!row||canonicalCode(row.shortCode)!==code||row.storeId!=='2'||typeof row.name!=='string'||!Number.isSafeInteger(row.priceCents)||row.priceCents<=0||!Number.isSafeInteger(row.stockQuantity)||typeof row.active!=='boolean'||!Number.isFinite(Date.parse(row.fetchedAt))||Math.abs(Date.now()-Date.parse(row.fetchedAt))>900000)throw Error('invalid');
       if(row.regularPriceCents!=null&&(row.discountStatus!=='checked'||!Number.isSafeInteger(row.regularPriceCents)||row.regularPriceCents<=row.priceCents))throw Error('invalid');
       if(form.querySelector('#variants .variant')){status.textContent='O formulário ganhou tamanhos/apresentações durante a consulta. Confira cada código individual; os dados gerais foram preservados.';return;}
+      if(loadContext){const fetched=await loadContext([row]);if(!current())return;context=fetched;}
       found={...row,shortCode:code};
-      duplicate=findDuplicates({shortCode:code},getCatalog().products,getEditing()?.id).find(d=>d.exact);
+      duplicate=findDuplicates({shortCode:code},(context||getCatalog()).products,getEditing()?.id).find(d=>d.exact);
       if(duplicate){status.textContent=`Este código já está cadastrado em ${duplicate.name}${duplicate.size?' — '+duplicate.size:''}. Abra o cadastro existente para evitar duplicação.`;editButton.hidden=false;return;}
       apply();
       const suggested=values(found),classification=classificationFor(found);
