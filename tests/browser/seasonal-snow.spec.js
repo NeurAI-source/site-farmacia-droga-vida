@@ -167,3 +167,27 @@ test('extra departments stay collapsed until the all-categories dialog opens', a
   await page.locator('#category-toggle').click();await expect(page.locator('#category-menu').getByRole('link',{name:'Departamento 4',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
 });
+
+test('New Year artwork fills the same responsive band on every public page',async({page})=>{
+  for(const path of ['/', '/categoria.html?categoria=Medicamentos','/produto.html?id=5','/sobre.html','/lojas.html','/ajuda.html']){
+    await page.goto(path);
+    const art=page.locator('.new-year-band .new-year-art');
+    await expect(art).toHaveCount(1);
+    await expect(art).toHaveAttribute('alt',/Feliz 2027!/);
+    for(const width of [320,390,600,601,1024,1366]){
+      await page.setViewportSize({width,height:900});
+      const mobile=width<=600;
+      await expect.poll(()=>art.evaluate(img=>img.currentSrc?new URL(img.currentSrc).pathname.split('/').pop():'')).toBe(mobile?'reveillon-2027-mobile.png':'reveillon-2027-desktop.png');
+      const layout=await art.evaluate(async img=>{
+        await img.decode();
+        const picture=img.parentElement.getBoundingClientRect(),a=img.getBoundingClientRect(),band=img.closest('.new-year-band').getBoundingClientRect();
+        return {imageWidth:a.width,pictureWidth:picture.width,imageHeight:a.height,pictureHeight:picture.height,bandWidth:band.width,viewport:innerWidth,ratio:picture.width/picture.height,fit:getComputedStyle(img).objectFit};
+      });
+      expect.soft(Math.abs(layout.imageWidth-layout.pictureWidth),`${path} width ${width}`).toBeLessThanOrEqual(1);
+      expect.soft(Math.abs(layout.imageHeight-layout.pictureHeight),`${path} height ${width}`).toBeLessThanOrEqual(1);
+      expect.soft(Math.abs(layout.bandWidth-layout.viewport),`${path} full bleed ${width}`).toBeLessThanOrEqual(2);
+      expect.soft(layout.ratio,`${path} ratio ${width}`).toBeCloseTo(mobile?3:8,1);
+      expect.soft(layout.fit,`${path} fit ${width}`).toBe(mobile?'contain':'cover');
+    }
+  }
+});
