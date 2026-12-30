@@ -161,9 +161,18 @@ productPreview.id='product-preview';productPreview.alt='Imagem do produto';produ
 document.querySelector('img#product-preview')?.replaceWith(productPreview);
 function preview(){
  if(!productPreview.isConnected)return;
- const src=image(field('imageUrl').value.trim());
+ let src=image(field('imageUrl').value.trim());
+ if(src){
+   try{
+     const url=new URL(src,document.baseURI);
+     const local=src.startsWith('../assets/')&&url.origin===location.origin;
+     if(/[\u0000-\u001f\u007f\\]/.test(src)||url.username||url.password||(!local&&url.protocol!=='https:'))src='';
+   }catch{src='';}
+ }
  productPreview.hidden=!src;
- if(src)productPreview.src=src;else productPreview.removeAttribute('src');
+ // URL-component escaping at the sink preserves existing encoded paths and
+ // query strings. No HTML parser or unvalidated scheme is used.
+ if(src)productPreview.src=src.replace(/[<>"']/g,c=>({'<':'%3C','>':'%3E','"':'%22',"'":'%27'}[c]));else productPreview.removeAttribute('src');
 }
 field('imageUrl').addEventListener('input',preview);field('category').onchange=()=>{categoryTouched=categoryManual=true;fillSubcategories();shade.sync();};field('subcategory').onchange=()=>{categoryTouched=categoryManual=true;shade.sync();};
 function variantRow(v={}){

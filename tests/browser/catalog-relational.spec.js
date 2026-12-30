@@ -69,9 +69,15 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  await page.locator('#new-product').click();
  await page.locator('#product-form [name="name"]').fill('Produto Novo');
  const addressField=page.locator('#product-form [name="imageUrl"]');
+ await page.route('https://images.example.test/**',r=>r.abort());
  await addressField.fill('javascript:void(0)');
  await expect(page.locator('img#product-preview')).toBeHidden();
  await expect(page.locator('img#product-preview')).not.toHaveAttribute('src',/./);
+ await addressField.fill('https://user:pass@images.example.test/product.webp');
+ await expect(page.locator('img#product-preview')).toBeHidden();
+ await expect(page.locator('img#product-preview')).not.toHaveAttribute('src',/./);
+ await addressField.fill('https://images.example.test/photo%20product.webp?a=1&b=2');
+ await expect(page.locator('img#product-preview')).toHaveAttribute('src','https://images.example.test/photo%20product.webp?a=1&b=2');
  await addressField.fill('assets/products/dipirona.webp');
  await expect(page.locator('img#product-preview')).toHaveAttribute('src','../assets/products/dipirona.webp');
  // A selector collision must never turn image preview input into an active
