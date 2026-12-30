@@ -115,3 +115,60 @@ test('archive part symlinks are rejected instead of reopening another path', {sk
   await assert.rejects(backup.restoreBackupV3({archiveDir,outputDir:join(dir,'out'),privateKey:keys.privateKey}));
   assert.ok(!(await readdir(dir)).includes('out'));
 });
+
+test('storage insertion before second offset page retries enumeration and restores every object exactly once',async t=>{
+ const dir=await setup(t),state=fixture(2),original=state.fetcher;
+ const entries=Array.from({length:1000},(_,i)=>({id:'id'+i,name:'b'+String(i).padStart(4,'0')+'.png',updated_at:state.revision,metadata:{size:1,mimetype:'image/png'}}));
+ let inserted=false,listCalls=0;
+ state.fetcher=async(url,opts)=>{
+  if(url.pathname.endsWith('/storage/v1/object/list/product-images')){
+   const {offset,limit}=JSON.parse(opts.body);listCalls++;
+   if(offset===1000&&!inserted){inserted=true;entries.unshift({id:'new',name:'a0000.png',updated_at:state.revision,metadata:{size:1,mimetype:'image/png'}});}
+   return Response.json(entries.slice(offset,offset+limit));
+  }
+  if(url.pathname.startsWith('/storage/v1/object/authenticated/product-images/'))return new Response('x');
+  return original(url,opts);
+ };
+ const summary=await backup.createBackupV3(options(dir,state,'archive'));assert.equal(summary.media,1002);assert.ok(listCalls>7);
+ await backup.restoreBackupV3({archiveDir:join(dir,'archive'),outputDir:join(dir,'restored'),privateKey:keys.privateKey});
+ assert.equal((await readdir(join(dir,'restored','storage','product-images'))).length,1001);
+ assert.equal(await readFile(join(dir,'restored','storage','product-images','a0000.png'),'utf8'),'x');
+});
+test('storage changes after listing/download fail closed without complete manifest',async t=>{
+ const dir=await setup(t),state=fixture(3),original=state.fetcher;
+ state.fetcher=async(url,opts)=>{if(url.pathname.includes('/storage/v1/object/authenticated/'))state.revision='2026-12-30T00:00:00Z';return original(url,opts);};
+ await assert.rejects(backup.createBackupV3(options(dir,state,'changed')),/STORAGE_CHANGED_DURING_EXPORT/);
+ assert.ok(!(await readdir(dir)).includes('changed'));
+});
+
+test('storage deletion before the second offset page never silently omits a surviving object',async t=>{
+ const dir=await setup(t),state=fixture(1),original=state.fetcher;
+ const entries=Array.from({length:1002},(_,i)=>({id:'id'+i,name:'b'+String(i).padStart(4,'0')+'.png',updated_at:state.revision,metadata:{size:1,mimetype:'image/png'}}));
+ let removed=false;
+ state.fetcher=async(url,opts)=>{
+  if(url.pathname.endsWith('/storage/v1/object/list/product-images')){
+   const {offset,limit}=JSON.parse(opts.body);
+   if(offset===1000&&!removed){removed=true;entries.shift();}
+   return Response.json(entries.slice(offset,offset+limit));
+  }
+  if(url.pathname.startsWith('/storage/v1/object/authenticated/product-images/'))return new Response('x');
+  return original(url,opts);
+ };
+ const summary=await backup.createBackupV3(options(dir,state,'archive'));assert.equal(summary.media,1002);
+ await backup.restoreBackupV3({archiveDir:join(dir,'archive'),outputDir:join(dir,'restored'),privateKey:keys.privateKey});
+ const names=(await readdir(join(dir,'restored','storage','product-images'))).sort();
+ assert.deepEqual(names,entries.map(e=>e.name).sort());
+});
+test('persistent metadata churn exhausts bounded listing retries without publishing',async t=>{
+ const dir=await setup(t),state=fixture(1),original=state.fetcher;
+ let changes=0;
+ state.fetcher=async(url,opts)=>{
+  if(url.pathname.endsWith('/storage/v1/object/list/campaign-images')&&JSON.parse(opts.body).offset===0){
+   state.revision=new Date(Date.UTC(2026,11,30,0,0,changes++)).toISOString();
+  }
+  return original(url,opts);
+ };
+ await assert.rejects(backup.createBackupV3(options(dir,state,'unstable')),/STORAGE_CHANGED_DURING_EXPORT/);
+ assert.equal(changes,8);
+ assert.ok(!(await readdir(dir)).includes('unstable'));
+});
