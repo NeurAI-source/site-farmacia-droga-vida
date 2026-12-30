@@ -1,0 +1,38 @@
+// Staging-only routes. Called only after verifiedSession + team membership + quota.
+export const relationalCatalogActions=['relational-catalog-page','relational-catalog-detail','relational-catalog-write'];
+const id=x=>Number.isSafeInteger(x)&&x>=0;
+const requestId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+const sorts=new Set(['name','brand','category','price','price_desc','createdAt','updatedAt']);
+async function rpc(db,name,params){
+ const {data,error}=await db.rpc(name,params);
+ if(error){
+   const msg=typeof error.message==='string'?error.message:'';
+   if(/^(Conflito:|Produto inválido|Identificador repetido|Identificador de requisição já utilizado|EAN de variante inválido|Preço anterior inválido|Prepare e sele a cópia)/i.test(msg))throw Error(msg);
+   throw Error('Não foi possível concluir a operação no catálogo relacional.');
+ }
+ return data;
+}
+export async function relationalCatalogAction({body,db,user,role}){
+ if(!user?.id||!['admin','owner','manager','editor'].includes(role))throw Error('Usuário não autorizado.');
+ if(body.action==='relational-catalog-page'){
+   const {offset=0,limit=50,search='',category=null,active=null,sort='name'}=body;
+   if(!Number.isSafeInteger(offset)||offset<0||offset>10000000||!Number.isSafeInteger(limit)||limit<1||limit>50||
+      typeof search!=='string'||search.length>160||(category!==null&&(typeof category!=='string'||category.length>160))||
+      (active!==null&&typeof active!=='boolean')||!sorts.has(sort))throw Error('Página inválida.');
+   return rpc(db,'catalog_relational_page',{p_scope:'draft',p_offset:offset,p_limit:limit,p_search:search,p_category:category,p_active:active,p_sort:sort});
+ }
+ if(body.action==='relational-catalog-detail'){
+   if(!id(body.id))throw Error('Produto inválido.');
+   return rpc(db,'catalog_relational_detail',{p_scope:'draft',p_id:body.id});
+ }
+ if(body.action==='relational-catalog-write'){
+   const {operation,id:productId,expectedRevision,product,requestId:rid}=body;
+   if(!['insert','update','delete'].includes(operation)||!requestId(rid)||
+      (operation==='insert'&&(productId!==null||expectedRevision!==null))||
+      (operation!=='insert'&&(!id(productId)||!Number.isSafeInteger(expectedRevision)||expectedRevision<1))||
+      (operation!=='delete'&&(!product||typeof product!=='object'||Array.isArray(product)||'products' in product))||
+      (operation==='delete'&&product!==null))throw Error('Produto ou revisão inválidos.');
+   return rpc(db,'catalog_relational_write',{p_actor:user.id,p_operation:operation,p_id:productId,p_expected_revision:expectedRevision,p_product:product,p_request_id:rid});
+ }
+ throw Error('Ação inválida.');
+}

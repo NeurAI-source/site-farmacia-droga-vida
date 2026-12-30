@@ -8,6 +8,7 @@ import { accessAction, accessActions } from './access.js';
 import { registrationAction, registrationActions } from './registration.js';
 import { photoSourceAction, photoActions } from './photo-sources.js';
 import { readJson, verifiedSession, panelQuota, RequestLimitError } from '../security.js';
+import { relationalCatalogAction, relationalCatalogActions } from './catalog-relational.js';
 // Photo lookup was approved for this deployment; a server variable can disable it.
 const env = (key: string) => Deno.env.get(key) ?? (key === 'PHOTO_OPENBEAUTY_ENABLED' ? 'true' : '');
 const origins = env('SITE_ORIGINS') || env('SITE_ORIGIN');
@@ -38,6 +39,11 @@ Deno.serve(async req => {
       return reply(await uploadProductImage(req, db, user));
     }
     const body = await readJson(req, 50000);
+    if(relationalCatalogActions.includes(body.action)){
+      if(env('CATALOG_RELATIONAL_STAGING_ENABLED')!=='true')return reply({error:'Catálogo relacional ainda não ativado.'},403);
+      try{return reply(await relationalCatalogAction({body,db,user,role:member.role}));}
+      catch(error){return reply({error:error instanceof Error?error.message:'Não foi possível concluir.'},409);}
+    }
     if(photoActions.includes(body.action))return reply(await photoSourceAction({body,db,user,role:member.role,env}));
     if(registrationActions.includes(body.action)){
       if(!['admin','owner'].includes(member.role))return reply({error:'Somente administradores podem importar produtos.'},403);
