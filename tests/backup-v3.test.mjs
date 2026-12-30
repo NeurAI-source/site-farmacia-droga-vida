@@ -115,3 +115,34 @@ test('archive part symlinks are rejected instead of reopening another path', {sk
   await assert.rejects(backup.restoreBackupV3({archiveDir,outputDir:join(dir,'out'),privateKey:keys.privateKey}));
   assert.ok(!(await readdir(dir)).includes('out'));
 });
+
+test('relational backup restores the full additive table group and remains compatible with legacy V3',async t=>{
+ const dir=await setup(t),state=fixture(3),old=state.fetcher;
+ const rows={catalog_relational_runtime:[{id:1,enabled:true}],catalog_relational_meta:[{scope:'draft',source_version:1,revision:2,sealed:true},{scope:'published',source_version:1,revision:1,sealed:true}],
+   produtos:[{scope:'draft',id:1,nome:'synthetic'}],catalog_relational_identities:[{scope:'draft',product_id:1,owner_key:'root',kind:'code',value:'123'}],
+   catalog_relational_history:[],catalog_relational_batches:[],catalog_relational_snapshots:[],catalog_relational_snapshot_products:[]};
+ state.fetcher=async(url,opts)=>{const name=url.pathname.split('/').at(-1);if(!(name in rows))return old(url,opts);const r=rows[name];if(opts.method==='HEAD')return new Response(null,{headers:{'content-range':r.length?'0-0/'+r.length:'*/0'}});const offset=Number(url.searchParams.get('offset')||0),limit=Number(url.searchParams.get('limit')||100);assert.ok(limit<=100);return Response.json(r.slice(offset,offset+limit));};
+ const result=await backup.createBackupV3(options(dir,state,'rel',{relational:true}));
+ assert.equal(result.tables.produtos,1);assert.equal(result.tables.catalog_relational_runtime,1);
+ const restored=join(dir,'rel-out');await backup.restoreBackupV3({archiveDir:join(dir,'rel'),outputDir:restored,privateKey:keys.privateKey});
+ assert.deepEqual(JSON.parse((await readFile(join(restored,'tables','produtos.ndjson'),'utf8')).trim()),rows.produtos[0]);
+ await assert.rejects(()=>backup.createBackupV3(options(dir,state,'unsafe-legacy')),/RELATIONAL_BACKUP_REQUIRED/);rows.catalog_relational_runtime[0].enabled=false;await backup.createBackupV3(options(dir,state,'legacy'));const legacyOut=join(dir,'legacy-out');await backup.restoreBackupV3({archiveDir:join(dir,'legacy'),outputDir:legacyOut,privateKey:keys.privateKey});
+ assert.ok(!(await readdir(join(legacyOut,'tables'))).includes('produtos.ndjson'));
+});
+
+test('relational backup refuses inconsistent revision across the export',async t=>{
+ const dir=await setup(t),state=fixture(2),old=state.fetcher;
+ let reads=0;
+ state.fetcher=async(url,opts)=>{
+   const table=url.pathname.split('/').at(-1);
+   if(table==='catalog_relational_runtime')return opts.method==='HEAD'?new Response(null,{headers:{'content-range':'0-0/1'}}):Response.json(Number(url.searchParams.get('offset')||0)?[]:[{id:1,enabled:true}]);
+   if(table==='catalog_relational_meta'){
+     if(opts.method==='HEAD')return new Response(null,{headers:{'content-range':'0-1/2'}});
+     if(url.searchParams.get('select')?.includes('source_version'))reads++;
+     return Response.json(Number(url.searchParams.get('offset')||0)?[]:[{scope:'draft',revision:reads>1?3:2,sealed:true},{scope:'published',revision:1,sealed:true}]);
+   }
+   return old(url,opts);
+ };
+ await assert.rejects(()=>backup.createBackupV3(options(dir,state,'bad',{relational:true})),/RELATIONAL_CATALOG_CHANGED_DURING_EXPORT/);
+ assert.ok(!(await readdir(dir)).includes('bad'));
+});

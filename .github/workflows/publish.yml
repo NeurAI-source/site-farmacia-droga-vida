@@ -27,6 +27,7 @@ jobs:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
       PUBLICATION_ID: ${{ inputs.publication_id }}
+      CATALOG_RELATIONAL_PUBLISH_ENABLED: ${{ vars.CATALOG_RELATIONAL_PUBLISH_ENABLED }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,6 +53,7 @@ jobs:
         if: steps.snapshot.outputs.skip != 'true'
         env:
           CATALOG_FILE: published-catalog.json
+          CATALOG_RELATIONAL_PREVIEW: ${{ steps.snapshot.outputs.relational == 'true' && '1' || '0' }}
           ADMIN_PANEL_PATH: ${{ secrets.ADMIN_PANEL_PATH }}
           REQUIRE_PRIVATE_ADMIN_PATH: '1'
       - uses: actions/configure-pages@v5

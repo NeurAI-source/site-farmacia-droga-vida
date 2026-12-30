@@ -22,13 +22,16 @@ const say=s=>{$('#toast').textContent=s;};
 const stagingUpload=async()=>{throw Error('Envio de fotos ainda não ativado na cópia isolada; mantenha a URL original ou informe uma URL aprovada.');};
 const shade=mountShadeEditor({form,upload:stagingUpload,onModeChange:()=>shade.sync()});
 $('#image-upload').disabled=true;
-let categories=[];
+let categories=[],pageRows=[],bulkBusy=false,bulkPending=null;const selected=new Set();
 const toolbar=$('#catalog-view .toolbar');
 const sort=document.createElement('select');sort.id='catalog-sort';sort.setAttribute('aria-label','Ordenar produtos');sort.innerHTML=[['brand','Marca'],['name','Nome'],['category','Categoria'],['price','Preço'],['createdAt','Data de cadastro'],['updatedAt','Data de atualização']].map(([v,t])=>`<option value="${v}">${t}</option>`).join('');toolbar.append(sort);
 const pager=document.createElement('div');pager.className='toolbar';pager.innerHTML='<button type="button" class="button white" data-prev>Anterior</button><span aria-live="polite" data-page></span><button type="button" class="button white" data-next>Próxima página</button>';$('#catalog-view .panel').append(pager);
+const bulk=document.createElement('div');bulk.className='bulk-status';bulk.innerHTML='<label><input type="checkbox" data-rel-all> Selecionar produtos desta página</label><span data-rel-count role="status"></span><button type="button" class="button white" data-rel-active>Ativar selecionados</button><button type="button" class="button white" data-rel-inactive>Inativar selecionados</button><button type="button" class="text-button" data-rel-clear>Limpar seleção</button><p data-rel-feedback role="status"></p>';
+$('#catalog-view .table-scroll').before(bulk);
+const bulkAll=bulk.querySelector('[data-rel-all]'),bulkFeedback=bulk.querySelector('[data-rel-feedback]');
 const previous=pager.querySelector('[data-prev]'),next=pager.querySelector('[data-next]'),pageLabel=pager.querySelector('[data-page]');
 function paintPager(){const pages=Math.max(1,Math.ceil(total/pageSize));pageLabel.textContent=`Página ${page} de ${pages}`;previous.disabled=page<=1;next.disabled=page>=pages;}
-function rowMarkup(p){return `<tr><td><img src="${esc(image(p.imagem_url))}" alt="" loading="lazy"><div><strong>${esc(p.nome)}</strong><small>ID #${Number(p.id)} · ${p.variant_count?`${Number(p.variant_count)} apresentações`:esc(p.codigo_reduzido||p.detalhe||'')}</small></div></td><td class="catalog-actions"><button type="button" data-edit="${Number(p.id)}" class="text-button catalog-edit">Editar →</button></td><td class="catalog-meta" data-label="Categoria">${esc(p.categoria)}</td><td class="catalog-meta" data-label="Preço"><strong>${money(p.preco_centavos)}</strong>${p.old_price_cents>p.preco_centavos?`<small><del>${money(p.old_price_cents)}</del></small>`:''}</td><td class="catalog-meta" data-label="Estoque">${Number(p.estoque)}</td><td data-label="Status" class="catalog-meta"><span class="badge ${p.ativo?'':'off'}">${p.ativo?'Ativo':'Inativo'}</span></td></tr>`;}
+function rowMarkup(p){return `<tr><td><input type="checkbox" data-rel-product="${Number(p.id)}" aria-label="Selecionar ${esc(p.nome)}"><img src="${esc(image(p.imagem_url))}" alt="" loading="lazy"><div><strong>${esc(p.nome)}</strong><small>ID #${Number(p.id)} · ${p.variant_count?`${Number(p.variant_count)} apresentações`:esc(p.codigo_reduzido||p.detalhe||'')}</small></div></td><td class="catalog-actions"><button type="button" data-edit="${Number(p.id)}" class="text-button catalog-edit">Editar →</button></td><td class="catalog-meta" data-label="Categoria">${esc(p.categoria)}</td><td class="catalog-meta" data-label="Preço"><strong>${money(p.preco_centavos)}</strong>${p.old_price_cents>p.preco_centavos?`<small><del>${money(p.old_price_cents)}</del></small>`:''}</td><td class="catalog-meta" data-label="Estoque">${Number(p.estoque)}</td><td data-label="Status" class="catalog-meta"><span class="badge ${p.ativo?'':'off'}">${p.ativo?'Ativo':'Inativo'}</span></td></tr>`;}
 async function loadPage(target=page){
  const current=++epoch;page=target;
  $('#result-count').textContent='Carregando produtos…';pager.setAttribute('aria-busy','true');
@@ -40,13 +43,42 @@ async function loadPage(target=page){
   if(!result||!Array.isArray(result.rows)||result.rows.length>pageSize||!Number.isSafeInteger(result.total))throw Error('Resposta inválida do catálogo.');
   total=result.total;
   const max=Math.max(1,Math.ceil(total/pageSize));if(page>max){await loadPage(max);return;}
-  $('#rows').innerHTML=result.rows.map(rowMarkup).join('');
+  pageRows=result.rows;
+  if(!bulkPending){const ids=new Set(pageRows.map(p=>p.id));for(const id of selected)if(!ids.has(id))selected.delete(id);}
+  $('#rows').innerHTML=pageRows.map(rowMarkup).join('');
+  for(const input of $('#rows').querySelectorAll('[data-rel-product]'))input.onchange=()=>{input.checked?selected.add(Number(input.dataset.relProduct)):selected.delete(Number(input.dataset.relProduct));syncBulk();};
+  syncBulk();
   $('#empty').hidden=result.rows.length>0;
   $('#result-count').textContent=`${total.toLocaleString('pt-BR')} produtos encontrados`;
   paintPager();
  }catch(e){if(current!==epoch)return;$('#rows').replaceChildren();$('#empty').hidden=true;$('#result-count').textContent=e.message||'Não foi possível carregar a página.';paintPager();}
  finally{if(current===epoch)pager.removeAttribute('aria-busy');}
 }
+function syncBulk(){
+ const pageIds=new Set(pageRows.map(p=>p.id)),onPage=[...selected].filter(id=>pageIds.has(id)).length;
+ bulkAll.checked=!!pageRows.length&&onPage===pageRows.length;bulkAll.indeterminate=onPage>0&&!bulkAll.checked;
+ bulkAll.disabled=bulkBusy||!!bulkPending||!pageRows.length;
+ bulk.querySelector('[data-rel-count]').textContent=`${selected.size} selecionado(s)`;
+ for(const b of bulk.querySelectorAll('button'))b.disabled=bulkBusy||!selected.size;
+ bulk.querySelector('[data-rel-clear]').disabled=bulkBusy||!!bulkPending||!selected.size;
+ for(const el of $('#rows').querySelectorAll('[data-rel-product]')){el.checked=selected.has(Number(el.dataset.relProduct));el.disabled=bulkBusy||!!bulkPending;}
+}
+bulkAll.onchange=()=>{selected.clear();if(bulkAll.checked)pageRows.forEach(p=>selected.add(p.id));syncBulk();};
+bulk.querySelector('[data-rel-clear]').onclick=()=>{selected.clear();syncBulk();};
+async function applyBulk(active){
+ if(bulkBusy||busy)return;
+ let operations=pageRows.filter(p=>selected.has(p.id)&&p.ativo!==active).map(p=>({operation:'patch',id:p.id,expectedRevision:p.row_revision,patch:{active}}));
+ if(bulkPending){if(bulkPending.active!==active){bulkFeedback.textContent='Confirme o lote pendente antes de iniciar outro.';return;}operations=bulkPending.operations;}
+ if(!operations.length){bulkFeedback.textContent='Os selecionados já estão nesse status.';return;}
+ if(!bulkPending&&!confirm((active?'Ativar':'Inativar')+' '+operations.length+' produto(s) apenas na cópia isolada?'))return;
+ if(!bulkPending)bulkPending={operations,active,version:meta.version,id:crypto.randomUUID()};
+ bulkBusy=true;syncBulk();
+ try{await api.batch(bulkPending.version,operations,null,bulkPending.id);selected.clear();bulkPending=null;bulkFeedback.textContent='Status atualizado na cópia isolada.';await reloadMeta();await loadPage(page);}
+ catch(e){if(e.definitive)bulkPending=null;bulkFeedback.textContent=e.message+' Seleção preservada.';}
+ finally{bulkBusy=false;syncBulk();}
+}
+bulk.querySelector('[data-rel-active]').onclick=()=>applyBulk(true);
+bulk.querySelector('[data-rel-inactive]').onclick=()=>applyBulk(false);
 const debounced=debounceCatalogSearch(()=>loadPage(1),()=>{});
 $('#search').addEventListener('input',()=>{++epoch;debounced($('#search').value);});
 for(const control of [$('#category-filter'),$('#status-filter'),sort])control.addEventListener('change',()=>{debounced.cancel();loadPage(1);});
@@ -71,7 +103,7 @@ function renderMeta(){
 }
 async function reloadMeta(){
  const result=await api.metadata();if(!result?.sealed||!Array.isArray(result?.metadata?.categories)||!Number.isSafeInteger(result.total))throw Error('A cópia relacional ainda não foi validada e selada.');
- meta=result;categories=result.metadata.categories;
+ meta=result;categories=result.metadata.categories;$('#expanded-product-page').checked=result.metadata.expandedProductPage===true;
  const selected=$('#category-filter').value;$('#category-filter').replaceChildren(new Option('Todas as categorias',''),...categories.map(c=>new Option(c.name,c.name)));$('#category-filter').value=selected;
  renderMeta();
 }
@@ -145,10 +177,19 @@ deleteButton.onclick=async()=>{if(!editing||busy||!confirm('Excluir somente este
 $('#preview-product-page').onclick=()=>{if(!editing)return;$('#product-page-preview-body').innerHTML=productDetailMarkup({...editing,imageUrl:image(editing.imageUrl)});$('#product-page-preview').showModal();};
 $('#close-product-page-preview').onclick=()=>$('#product-page-preview').close();
 $('#new-product').onclick=()=>edit();
+let settingsPending=null;
+$('#save-product-page-mode').onclick=async()=>{
+ const button=$('#save-product-page-mode'),value=$('#expanded-product-page').checked;
+ if(settingsPending&&settingsPending.value!==value){say('Confirme a configuração pendente antes de mudar novamente.');return;}
+ settingsPending=settingsPending||{value,version:meta.version,id:crypto.randomUUID()};button.disabled=true;
+ try{await api.batch(settingsPending.version,[],{expandedProductPage:value},settingsPending.id);settingsPending=null;await reloadMeta();say('Configuração salva na cópia isolada.');}
+ catch(e){if(e.definitive)settingsPending=null;say(e.message);}
+ finally{button.disabled=false;}
+};
 document.addEventListener('click',e=>{const nav=e.target.closest('[data-view]');if(nav)setView(nav.dataset.view);const item=e.target.closest('[data-edit]');if(item)edit(Number(item.dataset.edit));const cat=e.target.closest('[data-category]');if(cat){$('#category-filter').value=cat.dataset.category;setView('products');}});
 if(await authorize()){
  document.querySelectorAll('[data-view]').forEach(b=>{if(!safeViews.has(b.dataset.view))b.hidden=true;});
- for(const selector of ['#publish','#export','#product-page-settings','#manage-users','.traffic','#publication-status'])$(selector).hidden=true;
+ for(const selector of ['#publish','#export','#manage-users','.traffic','#publication-status'])$(selector).hidden=true;
  $('.notice strong').textContent='Cópia relacional isolada';$('.notice p').textContent='Cadastro, pesquisa e edição de produtos em teste. Publicação, ERP, fotos e demais escritores ainda não ativados.';
  $('#subtitle').textContent='Prévia isolada — nenhuma alteração no catálogo oficial.';
  try{await reloadMeta();setView('dashboard');}

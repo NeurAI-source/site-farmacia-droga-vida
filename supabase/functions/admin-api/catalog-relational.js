@@ -1,5 +1,5 @@
 // Staging-only routes. Called only after verifiedSession + team membership + quota.
-export const relationalCatalogActions=['relational-catalog-meta','relational-catalog-page','relational-catalog-detail','relational-catalog-write'];
+export const relationalCatalogActions=['relational-catalog-meta','relational-catalog-batch','relational-catalog-page','relational-catalog-detail','relational-catalog-write'];
 const id=x=>Number.isSafeInteger(x)&&x>=0;
 const requestId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const sorts=new Set(['name','brand','category','price','price_desc','createdAt','updatedAt']);
@@ -7,7 +7,7 @@ async function rpc(db,name,params){
  const {data,error}=await db.rpc(name,params);
  if(error){
    const msg=typeof error.message==='string'?error.message:'';
-   if(/^(Conflito:|Produto inválido|Identificador repetido|Identificador de requisição já utilizado|EAN de variante inválido|Preço anterior inválido|Prepare e sele a cópia)/i.test(msg))throw Error(msg);
+   if(/^(Conflito:|Produto inválido|Identificador repetido|Identificador de requisição já utilizado|EAN de variante inválido|Preço anterior inválido|Prepare e sele a cópia|Identificador de lote já utilizado|Produto repetido no lote|Configuração inválida|Há produtos em uma categoria)/i.test(msg))throw Error(msg);
    throw Error('Não foi possível concluir a operação no catálogo relacional.');
  }
  return data;
@@ -25,6 +25,11 @@ export async function relationalCatalogAction({body,db,user,role}){
  if(body.action==='relational-catalog-detail'){
    if(!id(body.id))throw Error('Produto inválido.');
    return rpc(db,'catalog_relational_detail',{p_scope:'draft',p_id:body.id});
+ }
+ if(body.action==='relational-catalog-batch'){
+   const {expectedVersion,operations,metadataPatch=null,requestId:rid}=body;
+   if(!Number.isSafeInteger(expectedVersion)||!Array.isArray(operations)||operations.length>100||(!operations.length&&!metadataPatch)||!requestId(rid))throw Error('Lote inválido.');
+   return rpc(db,'catalog_relational_batch',{p_actor:user.id,p_expected_version:expectedVersion,p_request_id:rid,p_operations:operations,p_metadata_patch:metadataPatch});
  }
  if(body.action==='relational-catalog-write'){
    const {operation,id:productId,expectedRevision,product,requestId:rid}=body;

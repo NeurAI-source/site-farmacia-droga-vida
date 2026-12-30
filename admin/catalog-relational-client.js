@@ -9,6 +9,10 @@ export function createCatalogClient(action){
  };
  return {
    metadata(){return action('relational-catalog-meta');},
+   async batch(expectedVersion,operations,metadataPatch,requestId){
+     if(!Number.isSafeInteger(expectedVersion)||!Array.isArray(operations)||operations.length>100||(!operations.length&&!metadataPatch)||!validRequestId(requestId))throw Error('Lote inválido.');
+     return action('relational-catalog-batch',{expectedVersion,operations,metadataPatch,requestId});
+   },
    async page({page=1,limit=50,search='',category=null,active=null,sort='name',offers=false}={}){
      if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('Página inválida.');
      return action('relational-catalog-page',{offset:(page-1)*limit,limit,search,category,active,sort,...(offers?{offers:true}:{})});

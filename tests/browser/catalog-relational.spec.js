@@ -19,6 +19,10 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
      if(b.action==='relational-catalog-meta')data={sealed:true,version:1551,metadata:{categories:original.categories},total:products.length,active:products.length,offers:0,category_counts:{},recent:products.slice(0,5).map(row)};
      else if(b.action==='relational-catalog-page'){const p=products.filter(p=>p.name.toLowerCase().includes(b.search.toLowerCase()));data={total:p.length,rows:p.slice(b.offset,b.offset+b.limit).map(row)};}
      else if(b.action==='relational-catalog-detail'){data={revision:1,produto:products.find(p=>p.id===b.id)};}
+     else if(b.action==='relational-catalog-batch'){
+       for(const op of b.operations){const i=products.findIndex(p=>p.id===op.id);products[i]={...products[i],...op.patch};}
+       data={version:1555,completed:true,results:[]};
+     }
      else if(b.action==='relational-catalog-write'){
        if(b.operation==='insert'){const id=Math.max(...products.map(p=>p.id))+1;products.push({...b.product,id});data={id,revision:1,catalog_revision:1553};}
        else if(b.operation==='delete'){const i=products.findIndex(p=>p.id===b.id);products.splice(i,1);data={id:b.id,deleted:true,catalog_revision:1554};}
@@ -55,5 +59,11 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
  await page.locator('#rows [data-edit]').click();await expect(page.locator('#editor')).toBeVisible();
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Excluir produto',exact:true}).click();await expect(page.locator('#editor')).toBeHidden();
  const del=calls.find(c=>c.operation==='delete');expect(del.id).toBe(124);expect(del.product).toBeNull();
+ await page.locator('#search').fill('Produto 003');
+ await expect(page.locator('#rows tr')).toHaveCount(1);await page.locator('[data-rel-product]').check();
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Inativar selecionados',exact:true}).click();
+ await expect(page.locator('[data-rel-feedback]')).toContainText('Status atualizado');
+ const batch=calls.find(c=>c.action==='relational-catalog-batch');expect(batch.operations).toEqual([{operation:'patch',id:3,expectedRevision:1,patch:{active:false}}]);
+ expect(products.find(p=>p.id===3).active).toBe(false);
  expect(legacy).toEqual([]);
 });

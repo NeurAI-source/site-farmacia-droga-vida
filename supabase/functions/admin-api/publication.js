@@ -9,7 +9,9 @@ const publicationNotices = {
   failed: 'A publicação falhou. Os preços salvos foram preservados; consulte o histórico para tentar novamente.'
 };
 export async function requestPublication(db, env, actorId, version, fetcher = fetch) {
-  const id = checked(await db.rpc('catalog_request_publication', { actor_id: actorId, expected_version: version }));
+  const relational=env('CATALOG_RELATIONAL_RUNTIME_ENABLED')==='true';
+  if(relational&&!checked(await db.rpc('catalog_relational_runtime_active',{})))throw Error('O catálogo relacional ainda não foi ativado no banco.');
+  const id = checked(await db.rpc(relational?'catalog_request_relational_publication':'catalog_request_publication', { actor_id: actorId, expected_version: version }));
   return { id, ...await deliverPublication(db, env, id, fetcher) };
 }
 async function deliverPublication(db, env, id, fetcher) {

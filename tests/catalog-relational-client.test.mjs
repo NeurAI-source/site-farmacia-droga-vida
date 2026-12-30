@@ -27,3 +27,14 @@ test('server selects draft and authenticated actor itself, refuses public or ove
  await assert.rejects(()=>relationalCatalogAction({body:{action:'relational-catalog-page',limit:100},db,user,role:'editor'}),/página/i);
  await assert.rejects(()=>relationalCatalogAction({body:{action:'relational-catalog-page',limit:20},db,user:null,role:null}),/autorizado/i);
 });
+
+test('batch client and server keep the catalog version and selected patches instead of a global payload',async()=>{
+ const calls=[];const client=createCatalogClient(async(action,payload)=>{calls.push([action,payload]);return {completed:true};});
+ const rid='12345678-1234-1234-1234-123456789012',ops=[{operation:'patch',id:5,expectedRevision:1,patch:{active:false}}];
+ await client.batch(1551,ops,null,rid);assert.deepEqual(calls[0],['relational-catalog-batch',{expectedVersion:1551,operations:ops,metadataPatch:null,requestId:rid}]);
+ const db={rpc:async(name,args)=>{calls.push([name,args]);return {data:{completed:true}};}};
+ const user={id:'11111111-1111-4111-8111-111111111111'};
+ await relationalCatalogAction({body:{action:'relational-catalog-batch',expectedVersion:1551,operations:ops,metadataPatch:null,requestId:rid,actorId:'other'},db,user,role:'editor'});
+ assert.equal(calls[1][0],'catalog_relational_batch');assert.equal(calls[1][1].p_actor,user.id);assert.deepEqual(calls[1][1].p_operations,ops);
+ await assert.rejects(()=>client.batch(1551,Array(101).fill(ops[0]),null,rid),/lote/i);
+});

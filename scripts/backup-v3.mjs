@@ -10,6 +10,19 @@ import { containsCredential } from './security-check.mjs';
 const PAGE=1000, AUDIT='trier_inventory_audit', RANGE=10000;
 // Preserve v1/v2 schema validation while covering newer persistent Trier tables.
 export const V3_TABLES=Object.freeze({...TABLES,trier_discount_sync_state:'id',trier_price_runs:'id',trier_price_observations:'run_id,source,offer_key'});
+// Additive relational group. Older V3 manifests remain valid, but a partially
+// present or unknown table group is never accepted.
+export const RELATIONAL_TABLES=Object.freeze({
+  catalog_relational_runtime:'id',catalog_relational_meta:'scope',produtos:'scope,id',
+  catalog_relational_identities:'scope,product_id,owner_key,kind',catalog_relational_history:'id',catalog_relational_batches:'id',
+  catalog_relational_snapshots:'publication_id',catalog_relational_snapshot_products:'publication_id,id'
+});
+const allTables=Object.freeze({...V3_TABLES,...RELATIONAL_TABLES});
+const tablesForManifest=manifest=>{const keys=Object.keys(manifest||{}).sort().join();
+  if(keys===Object.keys(V3_TABLES).sort().join())return V3_TABLES;
+  if(keys===Object.keys(allTables).sort().join())return allTables;
+  throw Error('INVALID_MANIFEST');
+};
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const hex=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const context=id=>Buffer.from('droga-vida-backup:v3:'+id);
@@ -111,11 +124,24 @@ async function exclusiveDir(dir,operation) {
   try{return await operation();}catch(error){await rm(dir,{recursive:true,force:true});throw error;}
 }
 
-export async function createBackupV3({url,serviceKey,publicKey,outputDir,cacheDir,full=false,fetcher=fetch,progress=()=>{}}) {
+export async function createBackupV3({url,serviceKey,publicKey,outputDir,cacheDir,full=false,relational=false,fetcher=fetch,progress=()=>{}}) {
   const key=publicKey?.type==='public'?publicKey:createPublicKey(publicKey);
   if(key.asymmetricKeyType!=='rsa'||key.asymmetricKeyDetails.modulusLength<2048)throw Error('INVALID_RECIPIENT');
   if(cacheDir&&(resolve(cacheDir)===resolve(outputDir)||resolve(cacheDir).startsWith(resolve(outputDir)+'/')))throw Error('CACHE_INSIDE_ARCHIVE');
   const request=client(url,serviceKey,fetcher);
+  let runtime;
+  try{runtime=rowPage(await request('/rest/v1/catalog_relational_runtime',[['select','id,enabled'],['limit','1']]));}
+  catch(error){if(relational||error.message!=='HTTP_404')throw error;runtime=[];}
+  if(!relational&&runtime.some(r=>r.enabled===true))throw Error('RELATIONAL_BACKUP_REQUIRED');
+  const selectedTables=relational?allTables:V3_TABLES;
+  const fence=async()=>{
+    const rows=rowPage(await request('/rest/v1/catalog_relational_meta',[['select','scope,source_version,revision,source_publication_id,sealed'],['order','scope.asc'],['limit','2']]));
+    const current=rowPage(await request('/rest/v1/catalog_relational_runtime',[['select','id,enabled'],['limit','1']]));
+    if(rows.length!==2||rows.some(r=>!r.sealed||!Number.isSafeInteger(r.revision))||current.length!==1)throw Error('RELATIONAL_COPY_NOT_READY');
+    const snapshots=await exactCount(request,'catalog_relational_snapshots',[['select','publication_id']]);
+    return JSON.stringify({rows,current,snapshots});
+  };
+  const initialFence=relational?await fence():null;
   const scope=hash(json([url.replace(/\/$/,''),key.export({type:'spki',format:'der'}).toString('base64')]));
   const cache=cacheHelpers(cacheDir,serviceKey);
   if(cacheDir){await mkdir(cacheDir,{recursive:true,mode:0o700});if(!(await lstat(cacheDir)).isDirectory())throw Error('INVALID_CACHE_DIRECTORY');}
@@ -132,7 +158,7 @@ export async function createBackupV3({url,serviceKey,publicKey,outputDir,cacheDi
       await writeFile(join(outputDir,filename),entry.encrypted,{flag:'wx',mode:0o600});
       manifest.parts.push({...part,id,hash:entry.hash});
     }
-    for(const [table,order] of Object.entries(V3_TABLES)){
+    for(const [table,order] of Object.entries(selectedTables)){
       progress('Exporting application table: '+table);
       let total=0;
       if(table===AUDIT){
@@ -171,7 +197,7 @@ export async function createBackupV3({url,serviceKey,publicKey,outputDir,cacheDi
         const columns=order.split(','),expected=await exactCount(request,table,[['select',columns[0]]]);
         let previousKey;
         for(let offset=0;;){
-          const page=rowPage(await request('/rest/v1/'+table,[['select','*'],['order',columns.map(c=>c+'.asc').join(',')],['limit',String(PAGE)],['offset',String(offset)]]));
+          const page=rowPage(await request('/rest/v1/'+table,[['select','*'],['order',columns.map(c=>c+'.asc').join(',')],['limit',String(Object.hasOwn(RELATIONAL_TABLES,table)?100:PAGE)],['offset',String(offset)]]));
           if(!page.length)break;
           for(const row of page){
             if(columns.some(c=>row[c]===null||row[c]===undefined))throw Error('INVALID_PRIMARY_KEY');
@@ -218,6 +244,7 @@ export async function createBackupV3({url,serviceKey,publicKey,outputDir,cacheDi
         }
       }
     }
+    if(relational&&await fence()!==initialFence)throw Error('RELATIONAL_CATALOG_CHANGED_DURING_EXPORT');
     const manifestBytes=json(manifest);checkCredentials(manifestBytes,serviceKey);
     await writeFile(join(outputDir,'manifest.enc'),pack(manifestBytes,key,'manifest'),{flag:'wx',mode:0o600});
     progress('Encrypted archive completed: parts='+manifest.parts.length+' reused='+reused+' collected='+downloaded);
@@ -227,13 +254,14 @@ export async function createBackupV3({url,serviceKey,publicKey,outputDir,cacheDi
 
 export async function restoreBackupV3({archiveDir,outputDir,privateKey}) {
   const manifest=JSON.parse(unpack(await readBoundedText(join(archiveDir,'manifest.enc')),privateKey,'manifest'));
-  if(manifest.version!==3||manifest.kind!=='application-backup-chunks'||!Number.isFinite(Date.parse(manifest.createdAt))||!manifest.tables||Object.keys(manifest.tables).sort().join()!==Object.keys(V3_TABLES).sort().join()||!Array.isArray(manifest.parts)||!safeCount(manifest.media)||!safeCount(manifest.auditCeiling))throw Error('INVALID_MANIFEST');
+  if(manifest.version!==3||manifest.kind!=='application-backup-chunks'||!Number.isFinite(Date.parse(manifest.createdAt))||!manifest.tables||!Array.isArray(manifest.parts)||!safeCount(manifest.media)||!safeCount(manifest.auditCeiling))throw Error('INVALID_MANIFEST');
+  const archivedTables=tablesForManifest(manifest.tables);
   return exclusiveDir(outputDir,async()=>{
-    const totals=Object.fromEntries(Object.keys(V3_TABLES).map(table=>[table,0]));
+    const totals=Object.fromEntries(Object.keys(archivedTables).map(table=>[table,0]));
     const seen=new Set(),mediaPaths=new Set(),mediaManifest=[];let media=0,auditLast=0;
     await mkdir(join(outputDir,'tables'),{mode:0o700});
     await mkdir(join(outputDir,'storage'),{mode:0o700});
-    for(const table of Object.keys(V3_TABLES))await writeFile(join(outputDir,'tables',table+'.ndjson'),'',{flag:'wx',mode:0o600});
+    for(const table of Object.keys(archivedTables))await writeFile(join(outputDir,'tables',table+'.ndjson'),'',{flag:'wx',mode:0o600});
     for(const part of manifest.parts){
       if(!hex(part.hash)||!hex(part.id)||seen.has(part.id))throw Error('INVALID_PART');seen.add(part.id);
       const ciphertext=await readBoundedText(join(archiveDir,part.hash+'.enc'));
@@ -241,7 +269,7 @@ export async function restoreBackupV3({archiveDir,outputDir,privateKey}) {
       const bytes=unpack(ciphertext,privateKey,part.id);
       try{
         if(part.type==='table'){
-          if(!Object.hasOwn(V3_TABLES,part.table)||!safeCount(part.rows)||part.rows===0)throw Error('INVALID_TABLE_PART');
+          if(!Object.hasOwn(archivedTables,part.table)||!safeCount(part.rows)||part.rows===0)throw Error('INVALID_TABLE_PART');
           const rows=JSON.parse(bytes.toString());
           if(!Array.isArray(rows)||rows.length!==part.rows||rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('INVALID_TABLE_ROWS');
           if(part.table===AUDIT){
@@ -259,7 +287,7 @@ export async function restoreBackupV3({archiveDir,outputDir,privateKey}) {
         }else throw Error('INVALID_PART_TYPE');
       }finally{bytes.fill(0);}
     }
-    for(const table of Object.keys(V3_TABLES))if(!safeCount(manifest.tables[table])||totals[table]!==manifest.tables[table])throw Error('TABLE_COUNT_MISMATCH');
+    for(const table of Object.keys(archivedTables))if(!safeCount(manifest.tables[table])||totals[table]!==manifest.tables[table])throw Error('TABLE_COUNT_MISMATCH');
     if(media!==manifest.media||auditLast!==manifest.auditCeiling)throw Error('ARCHIVE_COUNT_MISMATCH');
     await writeFile(join(outputDir,'media-manifest.json'),JSON.stringify(mediaManifest,null,2),{flag:'wx',mode:0o600});
     return {tables:totals,media};
@@ -269,7 +297,7 @@ async function main(){
   const [action,input,target]=process.argv.slice(2);
   if(action==='backup'&&input&&!target){
     const publicKey=process.env.SECURITY_BACKUP_PUBLIC_KEY||await readFile(new URL('../security/backup-public.pem',import.meta.url),'utf8');
-    await createBackupV3({url:process.env.SUPABASE_URL,serviceKey:process.env.SUPABASE_SERVICE_ROLE_KEY,publicKey,outputDir:input,cacheDir:process.env.BACKUP_CACHE_DIR,full:process.env.BACKUP_FORCE_FULL==='true'||new Date().getUTCDay()===0,progress:message=>console.log(message)});
+    await createBackupV3({url:process.env.SUPABASE_URL,serviceKey:process.env.SUPABASE_SERVICE_ROLE_KEY,publicKey,outputDir:input,cacheDir:process.env.BACKUP_CACHE_DIR,relational:process.env.BACKUP_RELATIONAL_ENABLED==='true',full:process.env.BACKUP_FORCE_FULL==='true'||new Date().getUTCDay()===0,progress:message=>console.log(message)});
   }else if(action==='restore'&&input&&target&&process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE){
     await restoreBackupV3({archiveDir:input,outputDir:target,privateKey:await readFile(process.env.SECURITY_BACKUP_PRIVATE_KEY_FILE,'utf8')});
     console.log('Recovery verified; recovered files written locally. Database unchanged.');

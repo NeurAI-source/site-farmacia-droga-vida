@@ -44,6 +44,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SECURITY_BACKUP_PUBLIC_KEY: ${{ vars.SECURITY_BACKUP_PUBLIC_KEY }}
           BACKUP_CACHE_DIR: .backup-cache-v3
+          BACKUP_RELATIONAL_ENABLED: ${{ vars.BACKUP_RELATIONAL_ENABLED }}
           BACKUP_FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
