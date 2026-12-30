@@ -197,6 +197,8 @@ if(categoryPage)window.addEventListener('popstate',()=>{
 });
 
 const categoryToggle = $('#category-toggle'), categoryMenu = $('#category-menu');
+const allCategoriesTrigger=$('#show-all-categories'),allCategoriesDialog=$('#all-categories-dialog'),allCategoriesGrid=$('#all-categories-grid');
+allCategoriesTrigger?.addEventListener('click',()=>openDialog(allCategoriesDialog));
 let categoryCloseTimer, categoryPointerType = '';
 function setCategoryMenu(open) {
   clearTimeout(categoryCloseTimer);
@@ -251,9 +253,12 @@ function renderCategoryMenu() {
   const activeCategories = categories.filter(item => item.active !== false).map(item => item.name);
   const label = name => name === 'Todos' ? 'Todos os produtos' : name === 'Perfumaria e Cuidados Pessoais' ? 'Beleza e cuidados' : name;
   categoryMenu.innerHTML = ['Todos', ...activeCategories].map(name => `<a href="${escape(categoryHref(name))}" data-category="${escape(name)}"${name === category && categoryPage?' aria-current="page"':''}>${escape(label(name))}</a>`).join('');
-  const sidebar=$('.home-showcase .showcase-sidebar');
-  if(sidebar) for(const name of activeCategories) if(![...sidebar.querySelectorAll('[data-category]')].some(el=>el.dataset.category===name)) {
-    const link=document.createElement('a');link.href=categoryHref(name);link.dataset.category=name;link.innerHTML=icon('tag')+'<span>'+escape(label(name))+'</span>';sidebar.insertBefore(link,sidebar.querySelector('.showcase-offers'));
+  if(allCategoriesGrid){
+    const tones={medicine:'pill',beauty:'bottle',baby:'baby',vitamins:'leaf',health:'heart'};
+    allCategoriesGrid.innerHTML=['Todos',...activeCategories].map(name=>{
+      const item=categoryPresentation(name),glyph=name==='Todos'?'menu':tones[item.tone]||'tag';
+      return `<a href="${escape(categoryHref(name))}" data-category="${escape(name)}" class="all-category-tile${name==='Todos'?' all-category-first':''}"><span class="all-category-icon">${icon(glyph)}</span><strong>${escape(label(name))}</strong><span class="all-category-arrow">${icon('arrow')}</span></a>`;
+    }).join('');
   }
 }
 document.addEventListener('click', event => {

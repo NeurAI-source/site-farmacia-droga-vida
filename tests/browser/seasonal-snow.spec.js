@@ -51,7 +51,9 @@ test('responsive category navigation opens a real department and preserves the f
     await expect(page.locator('#category-menu')).toBeVisible();
     await page.locator('#category-menu').getByRole('link',{name:dynamic,exact:true}).click();
   }else{
-    await page.locator('.showcase-sidebar').getByRole('link',{name:dynamic,exact:true}).click();
+    await page.locator('#show-all-categories').click();
+    await expect(page.locator('#all-categories-dialog')).toBeVisible();
+    await page.locator('#all-categories-dialog').getByRole('link',{name:dynamic,exact:true}).click();
   }
   await expect(page).toHaveURL(/categoria\.html\?categoria=Categoria\+de\+teste/);
   await expect(page.locator('h1')).toHaveText(dynamic);
@@ -136,19 +138,32 @@ test('showcase aligns the hero and promotion cards without leaving blank space a
   }
 });
 
-test('showcase grows with departments loaded from the catalog and keeps the three columns aligned', async ({page}) => {
+test('extra departments stay collapsed until the all-categories dialog opens', async ({page}) => {
   const base=JSON.parse(readFileSync(new URL('../../catalog.json',import.meta.url),'utf8'));
   const more=Array.from({length:4},(_,i)=>({name:'Departamento '+(i+1),active:true,subcategories:[]}));
-  await page.route('**/catalog.json*',route=>route.fulfill({json:{...base,categories:[...base.categories,...more]}}));
+  const hidden={name:'Departamento inativo',active:false,subcategories:[]};
+  await page.route('**/catalog.json*',route=>route.fulfill({json:{...base,categories:[...base.categories,...more,hidden]}}));
   await page.route('**/public-config.js',route=>route.fulfill({contentType:'text/javascript',body:'export const config={url:"",key:""};'}));
   await page.setViewportSize({width:1280,height:900});
   await page.goto('/');
-  await expect(page.locator('.showcase-sidebar').getByRole('link',{name:'Departamento 4',exact:true})).toBeVisible();
-  const layout=await page.evaluate(()=>{
-    const rect=s=>document.querySelector(s).getBoundingClientRect();
-    const hero=rect('.home-showcase .hero'), sidebar=rect('.showcase-sidebar'), promos=rect('.showcase-promos');
-    return {hero:hero.bottom,sidebar:sidebar.bottom,promos:promos.bottom};
-  });
-  expect(Math.abs(layout.hero-layout.sidebar)).toBeLessThanOrEqual(2);
-  expect(Math.abs(layout.hero-layout.promos)).toBeLessThanOrEqual(2);
+  await expect(page.locator('#products .product-card').first()).toBeVisible();
+  const sidebar=page.locator('.showcase-sidebar');
+  const trigger=page.locator('#show-all-categories'),dialog=page.locator('#all-categories-dialog');
+  await expect(sidebar.locator('a[data-category]')).toHaveCount(6);
+  await expect(sidebar.getByRole('link',{name:'Departamento 4',exact:true})).toHaveCount(0);
+  await expect(dialog).toBeHidden();
+  const before=await page.evaluate(()=>document.querySelector('.home-showcase').getBoundingClientRect().height);
+  await trigger.focus();await trigger.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('link',{name:'Departamento 4',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('link',{name:'Departamento inativo',exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole('link',{name:'Todos os produtos',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Fechar categorias'})).toBeFocused();
+  expect(await page.evaluate(()=>document.querySelector('.home-showcase').getBoundingClientRect().height)).toBe(before);
+  await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(trigger).toBeFocused();
+  await trigger.click();await dialog.getByRole('button',{name:'Fechar categorias'}).click();await expect(dialog).toBeHidden();
+  await page.setViewportSize({width:390,height:844});
+  await expect(trigger).toBeHidden();
+  await page.locator('#category-toggle').click();await expect(page.locator('#category-menu').getByRole('link',{name:'Departamento 4',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
 });
