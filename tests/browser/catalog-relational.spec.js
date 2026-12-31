@@ -173,6 +173,7 @@ test('relational admin preview uses the existing panel, bounded pages, single pr
 });
 
 test('runtime build retains official publish control only after runtime configuration',async({page})=>{
+ const campaignRequests=[];page.on('request',r=>{if(/campaign-api|campaign-images/.test(r.url()))campaignRequests.push(r.url());});
  const actor='11111111-1111-4111-8111-111111111111',user={id:actor,email:'admin@example.test',role:'authenticated',aud:'authenticated'};
  const token='e30.'+Buffer.from(JSON.stringify({sub:actor,role:'authenticated',aal:'aal2',exp:4102444800})).toString('base64url')+'.test';
  const calls=[];
@@ -192,9 +193,9 @@ test('runtime build retains official publish control only after runtime configur
  });
  await page.goto('/admin/');await expect(page.locator('#nav-count')).toHaveText('123');
  await expect(page.locator('#new-product')).toBeEnabled();
- await expect(page.locator('#publish')).toBeVisible();await expect(page.locator('[data-view="campaigns"]')).toBeVisible();
+ await expect(page.locator('#publish')).toBeVisible();await expect(page.locator('[data-view="campaigns"],#campaigns-view')).toHaveCount(0);
  await page.locator('#publish').click();await expect(page.locator('#publications-view')).toBeVisible();
- expect(calls.find(b=>b.action==='publish')).toEqual({action:'publish',version:1551});
+ expect(calls.find(b=>b.action==='publish')).toEqual({action:'publish',version:1551});expect(campaignRequests).toEqual([]);
 });
 
 test('a real 250-item selection reviews fresh groups of thirty and commits without a global catalog write',async({page})=>{

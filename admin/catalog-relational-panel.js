@@ -12,7 +12,6 @@ import {mountSimpleTrierLookup} from './simple-trier-lookup.js';
 import {mountVariantLookup} from './variant-lookup.js';
 import {mountProductImageUpload} from './product-image.js';
 import {mountAccess} from './access.js';
-import {mountCampaignManager} from './campaigns.js';
 import {mountTrierStatus} from './trier.js';
 import {suggestClassification,ensureClassification} from './category-intelligence.js';
 import {mountRelationalCategories} from './catalog-relational-categories.js';
@@ -32,7 +31,7 @@ const api=createCatalogClient(adminAction);const runtime=config.relationalRuntim
 const form=$('#product-form'),field=name=>form.elements.namedItem(name);
 let newCreatedAt='',meta,view='dashboard',page=1,total=0,epoch=0,editEpoch=0,editing=null,revision=null,busy=false,pending=null,variantId=Date.now();
 const pageSize=50;
-let registration,photos,publications,categoryManager,registrationAgent,accessManager,campaignManager;
+let registration,photos,publications,categoryManager,registrationAgent,accessManager;
 const safeViews=new Set(['dashboard','products','offers','categories','stores','publications']);
 const say=s=>{$('#toast').textContent=s;};
 const stagingUpload=file=>uploadProductImage(file,!runtime);
@@ -141,9 +140,9 @@ function setView(name){
  if(!safeViews.has(name))return;
  if(view==='publications'&&name!=='publications')publications?.hide();
  view=name;++epoch;debounced.cancel();document.querySelectorAll('.view').forEach(v=>v.hidden=true);
- const root={dashboard:'#dashboard',categories:'#categories-view',stores:'#stores-view',access:'#access-view',campaigns:'#campaigns-view',registration:'#registration-view','registration-review':'#registration-review-view','registration-agent':'#registration-agent-view',photos:'#photo-queue-view',publications:'#publications-view'}[name]||'#catalog-view';
+ const root={dashboard:'#dashboard',categories:'#categories-view',stores:'#stores-view',access:'#access-view',registration:'#registration-view','registration-review':'#registration-review-view','registration-agent':'#registration-agent-view',photos:'#photo-queue-view',publications:'#publications-view'}[name]||'#catalog-view';
  $(root).hidden=false;document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===name));
- $('#title').textContent={dashboard:'Visão geral',products:'Produtos',offers:'Ofertas e destaques',categories:'Categorias',stores:'Nossas lojas',access:'Usuários e acessos',campaigns:'Carrossel e encartes',registration:'Importar da Trier','registration-review':'Revisão Inteligente','registration-agent':'Cadastro Automático',photos:'Central de fotos',publications:'Publicações'}[name];
+ $('#title').textContent={dashboard:'Visão geral',products:'Produtos',offers:'Ofertas e destaques',categories:'Categorias',stores:'Nossas lojas',access:'Usuários e acessos',registration:'Importar da Trier','registration-review':'Revisão Inteligente','registration-agent':'Cadastro Automático',photos:'Central de fotos',publications:'Publicações'}[name];
  $('#new-product').hidden=!['dashboard','products','offers'].includes(name);
  if(['products','offers'].includes(name))loadPage(1);
  if(name==='registration')registration?.show();
@@ -152,7 +151,6 @@ function setView(name){
  if(name==='photos')return photos?.show();
  if(name==='publications')publications?.show();
  if(name==='access')accessManager?.show();
- if(name==='campaigns')campaignManager?.show();
 }
 // Own an explicitly constructed image; never write user input to a generic
 // element selected by ID (which could be an active-content element).
@@ -292,8 +290,8 @@ if(await authorize()){
   document.querySelector('[data-view="registration-agent"]').hidden=false;document.querySelector('[data-view="registration-review"]').hidden=false;
  }
  if(runtime){
-  safeViews.add('campaigns');safeViews.add('access');accessManager=mountAccess({action:adminAction,onOpen:()=>setView('access')});await accessManager.enable(membership);
-  campaignManager=mountCampaignManager(membership);mountTrierStatus(membership);$('#publish').hidden=membership.role!=='admin';
+  safeViews.add('access');accessManager=mountAccess({action:adminAction,onOpen:()=>setView('access')});await accessManager.enable(membership);
+  mountTrierStatus(membership);$('#publish').hidden=membership.role!=='admin';
   $('#publish').onclick=async()=>{if(membership.role!=='admin')return;const button=$('#publish');button.disabled=true;try{await reloadMeta();const result=await adminAction('publish',{version:meta.version});say(result.notice||'Publicação solicitada. Aguarde confirmação.');await refreshPublication();setView('publications');}catch(e){say(e.message);button.disabled=false;}};
   try{await Promise.all([refreshTraffic(),refreshPublication()]);}catch{}setInterval(()=>{if(!document.hidden)refreshPublication();},15000);
  }

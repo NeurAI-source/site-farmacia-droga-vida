@@ -1,4 +1,6 @@
-# Carrossel e encartes — atualização do projeto existente
+# Carrossel e encartes — histórico da funcionalidade descontinuada
+
+> Interface retirada da vitrine e do painel a pedido da farmácia em 30/12/2026. Os arquivos-fonte históricos, as tabelas, o bucket privado e a API permanecem preservados para recuperação ou auditoria; o novo build não inclui o módulo de carrossel/encartes e o site não consulta a API de campanhas. As instruções abaixo documentam a implementação anterior, não o fluxo atual. Não reimplante o módulo sem nova decisão.
 
 Esta atualização acrescenta uma seção independente abaixo do banner da família e uma área **Carrossel e encartes** no painel existente. Não substitui o site, o painel, o catálogo nem a infraestrutura de hospedagem.
 

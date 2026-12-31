@@ -1,7 +1,6 @@
 import { cp, mkdir, rm, writeFile, readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { createHash } from 'node:crypto';
 import { validateCatalog } from '../catalog-validation.js';
 import { securityHeaders } from './security-policy.mjs';
 import { forbiddenPath } from './security-check.mjs';
@@ -13,7 +12,7 @@ const root = new URL('../', import.meta.url), dist = new URL('dist/', root);
 const panelPath = adminPath();
 await rm(dist, { recursive: true, force: true }); await mkdir(dist, { recursive: true });
 // Copy only public assets. Never copy the checkout or environment files.
-for (const file of ['index.html','category-navigation.js','home-merchandising.js','store-hours.js','category-page.css','produto.html','produto.js','produto.css','product-detail.js','product-variants.js','product-images.js','photo-credits.js','product-media.js','robots.txt','sitemap.xml','styles.css','premium.css','home-redesign.css','seasonal-new-year.css','search-suggestions.css','app.js','analytics.js','campaign-utils.js','campaign-images.js','campaign-viewer.js','campaign-slider.js','campaigns.js','campaigns.css','catalog-utils.js','product-order.js','trier-inventory.js','product-stock.js','cart-chat.js','cart-stock.css','shade-drawer.css','catalog-validation.js','product-identities.js','content-evidence.js','seasonal-snow.css','seasonal-snow.js','assets']) await cp(new URL(file,root),new URL(file,dist),{recursive:true});
+for (const file of ['index.html','category-navigation.js','home-merchandising.js','store-hours.js','category-page.css','produto.html','produto.js','produto.css','product-detail.js','product-variants.js','product-images.js','photo-credits.js','product-media.js','robots.txt','sitemap.xml','styles.css','premium.css','home-redesign.css','seasonal-new-year.css','search-suggestions.css','app.js','analytics.js','catalog-utils.js','product-order.js','trier-inventory.js','product-stock.js','cart-chat.js','cart-stock.css','shade-drawer.css','catalog-validation.js','product-identities.js','content-evidence.js','seasonal-snow.css','seasonal-snow.js','assets']) await cp(new URL(file,root),new URL(file,dist),{recursive:true});
 await writeFile(new URL('categoria.html',dist),renderCategoryPage(await readFile(new URL('index.html',root),'utf8')));
 const homeHtml=await readFile(new URL('index.html',root),'utf8');
 for(const page of infoPages)await writeFile(new URL(page,dist),renderInfoPage(homeHtml,page));
@@ -54,16 +53,9 @@ for (const [entry,pages] of [['app.js',['index.html','categoria.html',...infoPag
   const pattern=new RegExp(`src="${entry.replace('.','\\.')}\\?[^" ]*"`);
   for(const page of pages){const source=await readFile(new URL(page,dist),'utf8');await writeFile(new URL(page,dist),source.replace(pattern,`src="${bundle}"`));}
 }
-// Publish the entire carousel module graph together under a content-specific URL.
-// An open browser must never combine a new controller with an older slider.
-const carousel = await build({entryPoints:[fileURLToPath(new URL('campaigns.js',root))],bundle:true,format:'esm',platform:'browser',minify:true,external:['./public-config.js'],entryNames:'campaigns-[hash]',outdir:fileURLToPath(dist),metafile:true});
-const carouselFile = Object.keys(carousel.metafile.outputs).find(file => file.endsWith('.js')).split(/[\\/]/).pop();
-const carouselStyle = createHash('sha256').update(await readFile(new URL('campaigns.css',root))).digest('hex').slice(0,12);
-const html = (await readFile(new URL('index.html',dist),'utf8')).replace('campaigns.js?v=20261001',carouselFile).replace('campaigns.css?v=20261001',`campaigns.css?v=${carouselStyle}`);
-await writeFile(new URL('index.html',dist),html);
 const panelDirectory = new URL(`${panelPath}/`,dist);
 await mkdir(panelDirectory,{recursive:true});
-for (const file of ['admin.css','campaigns.css','registration.css','photo-queue.css']) await cp(new URL(`admin/${file}`,root),new URL(file,panelDirectory));
+for (const file of ['admin.css','registration.css','photo-queue.css']) await cp(new URL(`admin/${file}`,root),new URL(file,panelDirectory));
 const adminBundle=await build({entryPoints:[fileURLToPath(new URL('admin/admin-entry.js',root))],bundle:true,format:'esm',platform:'browser',minify:true,external:['../vendor/supabase.js','../public-config.js'],entryNames:'admin-[hash]',outdir:fileURLToPath(panelDirectory),metafile:true});
 const adminFile=Object.keys(adminBundle.metafile.outputs).find(file=>file.endsWith('.js')).split(/[\\/]/).pop();
 const adminHtml=(await readFile(new URL('admin/index.html',root),'utf8')).replace(/src="admin\.js\?[^\"]*"/,`src="${adminFile}"`);
