@@ -196,3 +196,47 @@ test('runtime build retains official publish control only after runtime configur
  await page.locator('#publish').click();await expect(page.locator('#publications-view')).toBeVisible();
  expect(calls.find(b=>b.action==='publish')).toEqual({action:'publish',version:1551});
 });
+
+test('a real 250-item selection reviews fresh groups of thirty and commits without a global catalog write',async({page})=>{
+ test.setTimeout(90000);
+ const actor='11111111-1111-4111-8111-111111111111',user={id:actor,email:'admin@example.test',role:'authenticated',aud:'authenticated'},token='e30.'+Buffer.from(JSON.stringify({sub:actor,role:'authenticated',aal:'aal2',exp:4102444800})).toString('base64url')+'.test';
+ const source=Array.from({length:250},(_,i)=>({shortCode:String(900000+i),externalId:'sku'+i,ean:String(7898000000000+i),name:'SHAMPOO DOVE '+i+' 250ML',priceCents:2000,stockQuantity:5,active:true,discountStatus:'checked',fetchedAt:'2026-12-30T12:00:00Z'}));
+ let version=1551,saved=0;const previews=new Map(),previewCalls=[],commitCalls=[],other=[];
+ await page.route('**/public-config.js',r=>r.fulfill({contentType:'text/javascript',body:'export const config={url:"https://relational-test.supabase.co",key:"sb_publishable_test",relationalPreview:true};'}));
+ await page.addInitScript(({user,token})=>localStorage.setItem('sb-relational-test-auth-token',JSON.stringify({access_token:token,refresh_token:'test',expires_at:4102444800,token_type:'bearer',user})),{user,token});
+ await page.route('https://relational-test.supabase.co/**',async r=>{
+  const url=new URL(r.request().url());let data={};
+  if(url.pathname.endsWith('/user'))data=user;
+  else if(url.pathname.includes('/team_members'))data={role:'admin',active:true};
+  else if(url.pathname.includes('/catalog_draft')||url.pathname.includes('/save_catalog'))return r.fulfill({status:500,json:{error:'Legacy blocked'}});
+  else if(url.pathname.endsWith('/trier-api')){
+   const b=r.request().postDataJSON();
+   if(b.action==='registration-search'){data={rows:source.slice(b.offset,b.offset+50),nextOffset:b.offset+50,hasMore:b.offset+50<source.length};}
+   else if(b.action==='registration-preview'){const key='preview-'+(previewCalls.length+1),rows=source.filter(p=>b.codes.includes(p.shortCode));previewCalls.push(b.codes);previews.set(key,rows);data={rows,previewId:key};}
+  }else if(url.pathname.endsWith('/admin-api')){
+   const b=r.request().postDataJSON();other.push(b);
+   if(b.action==='relational-catalog-meta')data={sealed:true,version,metadata:{categories:original.categories},total:saved,active:0,offers:0,category_counts:{},recent:[]};
+   else if(b.action==='relational-catalog-page')data={total:saved,rows:[]};
+   else if(b.action==='relational-registration-context'){expect(b.rows.length).toBeLessThanOrEqual(30);data={version,categories:original.categories,brands:['Dove'],products:[]};}
+   else if(b.action==='relational-registration-commit'){expect(b.version).toBe(version);expect(b.choices.length).toBeLessThanOrEqual(30);expect(previews.get(b.previewId).map(p=>p.shortCode)).toEqual(b.choices.map(c=>c.code));commitCalls.push(b.choices);version+=b.choices.length;saved+=b.choices.length;data={version,completed:true,report:b.choices.map((c,i)=>({status:'created',productId:saved-b.choices.length+i+1}))};}
+   else if(b.action==='publication-history')data={items:[],hasMore:false};
+  }
+  await r.fulfill({json:data});
+ });
+ await page.goto('/admin/');await expect(page.locator('#login-screen')).toBeHidden();
+ await page.locator('[data-view="registration-agent"]').click();
+ await page.locator('[data-agent-form] [name=command]').fill('Preparar 250 produtos de perfumaria');
+ await page.locator('[data-agent-form] button').click();
+ const dialog=page.getByRole('dialog',{name:'Revisar importação da Trier'});
+ await expect(dialog).toBeVisible();
+ for(let i=0;i<9;i++){
+  await expect(dialog.locator('[data-review-batch]')).toContainText('Lote '+(i+1)+' de 9');
+  await expect(dialog.locator('[data-choice]')).toHaveCount(i===8?10:30);
+  expect(previewCalls.length).toBe(i+1);
+  await dialog.locator('[data-commit]').click();
+ }
+ await expect(dialog).toBeHidden();
+ expect(commitCalls.map(c=>c.length)).toEqual([30,30,30,30,30,30,30,30,10]);
+ expect(new Set(commitCalls.flat().map(x=>x.code)).size).toBe(250);
+ expect(other.some(c=>c.action==='publish'||c.action==='save_catalog'||c.products)).toBe(false);
+});

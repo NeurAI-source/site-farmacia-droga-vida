@@ -317,16 +317,69 @@ test('publication capacity migration allows a complete 25,000-row snapshot but r
  from generate_series(81,25001)i cross join public.produtos p where p.scope='draft' and p.id=1`);
  await assert.rejects(()=>call(db,'catalog_request_relational_publication',[admin,1551]),/limite suportado/i);
  await db.exec(await readFile(new URL('../supabase/migrations/20261230234335_catalog_relational_capacity_25000.sql',import.meta.url),'utf8'));
+ assert.equal(await call(db,'catalog_relational_snapshot_projection_active',[]),false);
+ assert.ok((await db.query("select proconfig from pg_proc where oid='public.catalog_request_relational_publication(uuid,bigint)'::regprocedure")).rows[0].proconfig.includes('statement_timeout=15s'));
+ await db.exec('set role service_role');await assert.rejects(()=>call(db,'catalog_relational_enable_snapshot_projection',[]),/permission denied/i);await db.exec('reset role');
+ await call(db,'catalog_relational_enable_snapshot_projection',[]);
+ assert.equal(await call(db,'catalog_relational_snapshot_projection_active',[]),true);
  await assert.rejects(()=>call(db,'catalog_request_relational_publication',[admin,1551]),/limite suportado/i);
  await db.exec("delete from public.produtos where scope='draft' and id=25001");
  await db.exec('set role anon');await assert.rejects(()=>call(db,'catalog_request_relational_publication',[admin,1551]),/permission denied/i);await db.exec('reset role');
  await assert.rejects(()=>call(db,'catalog_request_relational_publication',[actor,1551]),/administradores/i);
- const id=await call(db,'catalog_request_relational_publication',[admin,1551]);
+ const t0=performance.now();const id=await call(db,'catalog_request_relational_publication',[admin,1551]);const snapshotMs=performance.now()-t0;
  assert.equal((await call(db,'catalog_dispatch_claim',[false])).id,id);
  const marker=await call(db,'catalog_publication_start',[id,'123456789']);assert.equal(marker.snapshotCount,25000);
  const last=await call(db,'catalog_relational_snapshot_page',[id,'123456789',24900,100]);assert.equal(last.rows.length,100);assert.equal(last.rows.at(-1).id,25000);
- await call(db,'catalog_publication_finish',[id,'123456789','published']);
- assert.equal((await db.query("select count(*)::int as n from public.produtos where scope='published'")).rows[0].n,25000);
+ assert.equal((await call(db,'catalog_relational_public_meta',[])).version,1548);
+ const t1=performance.now();await call(db,'catalog_publication_finish',[id,'123456789','published']);const promoteMs=performance.now()-t1;
+ assert.equal((await db.query("select count(*)::int as n from public.catalog_relational_current_products")).rows[0].n,25000);
+ assert.equal((await db.query("select count(*)::int as n from public.produtos where scope='published'")).rows[0].n,60);
+ assert.equal(await call(db,'catalog_relational_verify',['published',1551]),true);
+ console.log(JSON.stringify({capacitySnapshotMs:Math.round(snapshotMs),projectionPromotionMs:Math.round(promoteMs)}));
  assert.equal((await call(db,'catalog_relational_public_detail',[25000,'2'])).id,25000);
+ }finally{await db.close();}
+});
+
+test('snapshot projection keeps the approved public revision on failure and switches all readers only on success',async()=>{
+ const db=await fixture();try{
+ const admin='33333333-3333-4333-8333-333333333333';
+ await call(db,'catalog_relational_activate',[1551,1548]);
+ await db.exec("insert into public.trier_inventory(product_id,variant_id,store_id,trier_reduced_code,stock_quantity,availability,external_price_cents,external_regular_price_cents,last_trier_sync_at) values (1,1000001,'2','999999',5,true,123,999,now())");
+ const args=[0,20,'',null,null,null,null,null,false,false,'price',null,'2'];
+ const legacy=await call(db,'catalog_relational_public_page',args);
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230234335_catalog_relational_capacity_25000.sql',import.meta.url),'utf8'));
+ // Same exact DTO in the fallback, including fresh variant cache.
+ assert.deepEqual(await call(db,'catalog_relational_public_page',args),legacy);
+ // Old worker compatibility: create and finish one snapshot before activation.
+ let id=await call(db,'catalog_request_relational_publication',[admin,1551]);
+ await call(db,'catalog_dispatch_claim',[false]);await call(db,'catalog_publication_start',[id,'123']);
+ await call(db,'catalog_publication_finish',[id,'123','published']);
+ const previous=await call(db,'catalog_relational_public_page',args);
+ await call(db,'catalog_relational_enable_snapshot_projection',[]);
+ assert.deepEqual(await call(db,'catalog_relational_public_page',args),previous);
+ assert.equal(await call(db,'catalog_relational_verify',['published',1551]),true);
+ // Change draft only, including name and identity, then prepare a failed job.
+ await call(db,'catalog_relational_write',[admin,'update',3,1,{...products[2],name:'Novo nome',shortCode:'777777'},crypto.randomUUID()]);
+ assert.equal((await call(db,'catalog_relational_detail',['published',3])).produto.name,products[2].name);
+ id=await call(db,'catalog_request_relational_publication',[admin,1552]);
+ await call(db,'catalog_dispatch_claim',[false]);await call(db,'catalog_publication_start',[id,'124']);
+ assert.deepEqual(await call(db,'catalog_relational_public_page',args),previous);
+ await call(db,'catalog_publication_finish',[id,'124','failed']);
+ assert.deepEqual(await call(db,'catalog_relational_public_page',args),previous);
+ await call(db,'catalog_retry_publication',[admin,id]);await call(db,'catalog_dispatch_claim',[false]);await call(db,'catalog_publication_start',[id,'125']);
+ // A stale worker cannot promote the approved snapshot.
+ await call(db,'catalog_publication_finish',[id,'124','published']);
+ assert.equal((await call(db,'catalog_relational_public_meta',[])).version,1551);
+ await call(db,'catalog_publication_finish',[id,'125','published']);
+ assert.equal((await call(db,'catalog_relational_public_meta',[])).version,1552);
+ assert.equal((await call(db,'catalog_relational_public_detail',[3,'2'])).name,'Novo nome');
+ assert.equal((await call(db,'catalog_relational_detail',['published',3])).produto.shortCode,'777777');
+ const hit=await call(db,'catalog_relational_page',['published',0,20,'000777777',null,null,'name']);
+ assert.equal(hit.total,1);assert.equal(hit.rows[0].id,3);
+ const b=(await db.query("select distinct source,code from public.catalog_relational_binding_rows() where product_id=3")).rows;
+ assert.deepEqual(b.sort((x,y)=>x.source.localeCompare(y.source)),[{source:'draft',code:'777777'},{source:'published',code:'777777'}]);
+ assert.equal((await db.query("select nome from public.produtos where scope='published' and id=3")).rows[0].nome,products[2].name);
+ assert.equal(await call(db,'catalog_relational_verify',['published',1552]),true);
+ await db.exec('set role anon');await assert.rejects(()=>db.query('select * from public.catalog_relational_current_products limit 1'),/permission denied/i);await db.exec('reset role');
  }finally{await db.close();}
 });

@@ -130,13 +130,13 @@ export async function createBackupV3({url,serviceKey,publicKey,outputDir,cacheDi
   if(cacheDir&&(resolve(cacheDir)===resolve(outputDir)||resolve(cacheDir).startsWith(resolve(outputDir)+'/')))throw Error('CACHE_INSIDE_ARCHIVE');
   const request=client(url,serviceKey,fetcher);
   let runtime;
-  try{runtime=rowPage(await request('/rest/v1/catalog_relational_runtime',[['select','id,enabled'],['limit','1']]));}
+  try{runtime=rowPage(await request('/rest/v1/catalog_relational_runtime',[['select','*'],['limit','1']]));}
   catch(error){if(relational||error.message!=='HTTP_404')throw error;runtime=[];}
   if(!relational&&runtime.some(r=>r.enabled===true))throw Error('RELATIONAL_BACKUP_REQUIRED');
   const selectedTables=relational?allTables:V3_TABLES;
   const fence=async()=>{
     const rows=rowPage(await request('/rest/v1/catalog_relational_meta',[['select','scope,source_version,revision,source_publication_id,sealed'],['order','scope.asc'],['limit','2']]));
-    const current=rowPage(await request('/rest/v1/catalog_relational_runtime',[['select','id,enabled'],['limit','1']]));
+    const current=rowPage(await request('/rest/v1/catalog_relational_runtime',[['select','*'],['limit','1']]));
     if(rows.length!==2||rows.some(r=>!r.sealed||!Number.isSafeInteger(r.revision))||current.length!==1)throw Error('RELATIONAL_COPY_NOT_READY');
     const snapshots=await exactCount(request,'catalog_relational_snapshots',[['select','publication_id']]);
     return JSON.stringify({rows,current,snapshots});

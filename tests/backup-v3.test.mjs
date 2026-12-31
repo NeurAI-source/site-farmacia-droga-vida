@@ -203,3 +203,25 @@ test('persistent metadata churn exhausts bounded listing retries without publish
  assert.equal(changes,8);
  assert.ok(!(await readdir(dir)).includes('unstable'));
 });
+
+test('relational backup refuses an active snapshot projection change during export',async t=>{
+ const dir=await setup(t),state=fixture(2),old=state.fetcher;
+ let runtimeReads=0;
+ state.fetcher=async(url,opts)=>{
+   const table=url.pathname.split('/').at(-1);
+   if(table==='catalog_relational_runtime'){
+     if(opts.method==='HEAD')return new Response(null,{headers:{'content-range':'0-0/1'}});
+     assert.equal(url.searchParams.get('select'),'*');
+     if(Number(url.searchParams.get('offset')||0))return Response.json([]);
+     runtimeReads++;
+     return Response.json([{id:1,enabled:true,snapshot_projection_enabled:runtimeReads>3}]);
+   }
+   if(table==='catalog_relational_meta'){
+     if(opts.method==='HEAD')return new Response(null,{headers:{'content-range':'0-1/2'}});
+     return Response.json(Number(url.searchParams.get('offset')||0)?[]:[{scope:'draft',revision:2,sealed:true},{scope:'published',revision:1,sealed:true}]);
+   }
+   return old(url,opts);
+ };
+ await assert.rejects(()=>backup.createBackupV3(options(dir,state,'changed-projection',{relational:true})),/RELATIONAL_CATALOG_CHANGED_DURING_EXPORT/);
+ assert.ok(!(await readdir(dir)).includes('changed-projection'));
+});

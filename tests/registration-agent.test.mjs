@@ -34,3 +34,11 @@ test('agent skips exact matches using bounded relational contexts and never need
  const result=await collectAgentProducts({count:10,catalog:{categories:cats,products:[]},lookup:async()=>({rows,nextOffset:2,hasMore:false}),lookupContext:async part=>{contextCalls++;assert.ok(part.length<=30);return {products:[{id:1,name:'Outro',shortCode:'123',variants:[]}]};}});
  assert.equal(contextCalls,1);assert.equal(result.duplicates,1);assert.deepEqual(result.rows.map(r=>r.shortCode),['456']);
 });
+test('relational agent supports a 250-product working selection without expanding provider pages or context requests',async()=>{
+ assert.deepEqual(parseRegistrationCommand('Preparar 250 produtos de perfumaria',30,{relational:true}),{action:'products',count:250});
+ assert.throws(()=>parseRegistrationCommand('Preparar 251 produtos',30,{relational:true}));
+ assert.throws(()=>parseRegistrationCommand('Preparar 250 produtos'));
+ let calls=0,contexts=[];
+ const result=await collectAgentProducts({count:250,catalog,lookup:async({offset})=>{calls++;return {rows:Array.from({length:50},(_,i)=>row(offset+i+1)),nextOffset:offset+50,hasMore:true};},lookupContext:async part=>{contexts.push(part.length);return {products:[]};}});
+ assert.equal(result.rows.length,250);assert.equal(new Set(result.rows.map(x=>x.shortCode)).size,250);assert.equal(calls,5);assert.deepEqual(contexts,[30,20,30,20,30,20,30,20,30,20]);
+});

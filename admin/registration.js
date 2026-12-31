@@ -3,7 +3,7 @@ import { invokeAdminRequest } from './backend-actions.js';
 import { suggestRegistration,findDuplicates,reviewRegistration,sortRegistrationProducts,PENDING_IMAGE } from '../registration-utils.js';
 import { ensureClassification,applyClassifications,classificationReview } from './category-intelligence.js';
 import { money,normalize } from '../catalog-utils.js';
-import {collectAgentProducts} from '../registration-agent-utils.js';
+import {collectAgentProducts,RELATIONAL_REGISTRATION_SELECTION_LIMIT,REGISTRATION_REVIEW_BATCH} from '../registration-agent-utils.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNew,setView,notify,onImported=()=>{},relational=null}) {
   const root=document.createElement('section');root.id='registration-view';root.className='view';root.hidden=true;
@@ -20,7 +20,7 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
   const $=s=>root.querySelector(s), rs=s=>reviewRoot.querySelector(s), status=t=>$('[data-import-status]').textContent=t;
   const selected=new Map();let context=null;const localCatalog=()=>context||getCatalog();const brands=()=>context?.brands||localCatalog().products.map(p=>p.brand);
   async function loadContext(items){if(relational)context=await relational.context(items);}
-  let rows=[],offset=0,previous=[],nextOffset=0,hasMore=false,busy=false,prepared=[],member=null,reviewRows=[],reviewContext=null,reviewOffset=0,historyOffset=0;
+  let rows=[],offset=0,previous=[],nextOffset=0,hasMore=false,busy=false,prepared=[],largeSession=null,member=null,reviewRows=[],reviewContext=null,reviewOffset=0,historyOffset=0;
   const reviewCatalog=()=>relational&&reviewContext?{...getCatalog(),products:reviewContext.rows.map(r=>r.produto)}:getCatalog();
   const searchForm=$('[data-search-form]');
   const request=(action,body={})=>invokeAdminRequest(client,'trier-api',{body:{action,...body}});
@@ -44,27 +44,40 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
   searchForm.onsubmit=e=>{e.preventDefault();previous=[];search(0);};
   $('[data-next]').onclick=()=>{previous.push(offset);search(nextOffset);};$('[data-previous]').onclick=()=>search(previous.pop()??0);
   $('[data-brand]').onchange=$('[data-category]').onchange=draw;
-  function selectPage(){for(const r of filtered())selected.set(r.shortCode,r);draw();}
+  function selectPage(){for(const r of filtered()){if(relational&&!selected.has(r.shortCode)&&selected.size>=RELATIONAL_REGISTRATION_SELECTION_LIMIT){status('Limite de 250 selecionados. Revise este lote antes de adicionar outros.');break;}selected.set(r.shortCode,r);}draw();}
   $('[data-select-page]').onclick=selectPage;$('[data-clear]').onclick=()=>{selected.clear();draw();};
   $('[data-select-all]').onclick=async()=>{
-    if(relational){selectPage();status('Seleção limitada à página atual. Revise até 30 itens por vez.');return;}
+    if(relational){selectPage();status(`Seleção da página atual: ${selected.size} de até 250. A revisão e os envios ocorrem em lotes de 30.`);return;}
     if(busy)return;lock(true);let cursor=0,count=0;const settings=params(),brand=$('[data-brand]').value,category=$('[data-category]').value;
     try{do{status(`Selecionando resultados filtrados… ${count} registros examinados (limite 2.000).`);const result=await request('registration-search',{...settings,offset:cursor});if(result.stale)throw Error();
       for(const r of result.rows){const suggestion=suggestRegistration(r,getCatalog().categories,getCatalog().products.map(p=>p.brand));if((!brand||brand===suggestion.brand)&&(!category||category===suggestion.category))selected.set(r.shortCode,r);}
       count+=result.nextOffset-cursor;if(!result.hasMore)break;if(result.nextOffset<=cursor)throw Error();cursor=result.nextOffset;
     }while(count<2000);status(`${selected.size} selecionados. Limite de seleção: 2.000 registros examinados por operação. Revise antes de importar.`);}catch(e){status(showError(e));}finally{lock(false);draw();}
   };
-  root.addEventListener('change',e=>{const code=e.target.dataset.select;if(!code)return;if(e.target.checked)selected.set(code,rows.find(r=>r.shortCode===code));else selected.delete(code);draw();});
+  root.addEventListener('change',e=>{const code=e.target.dataset.select;if(!code)return;if(e.target.checked){if(relational&&!selected.has(code)&&selected.size>=RELATIONAL_REGISTRATION_SELECTION_LIMIT){e.target.checked=false;status('Limite de 250 selecionados. Revise este lote antes de adicionar outros.');return;}selected.set(code,rows.find(r=>r.shortCode===code));}else selected.delete(code);draw();});
   root.addEventListener('click',e=>{const b=e.target.closest('[data-existing]');if(b){setView('products');onEdit(Number(b.dataset.existing));}});
+  async function prepareLargeBatch(){
+    const codes=largeSession.remaining.slice(0,REGISTRATION_REVIEW_BATCH);
+    status(`Validando lote ${Math.floor(largeSession.processed/REGISTRATION_REVIEW_BATCH)+1} de ${Math.ceil(largeSession.total/REGISTRATION_REVIEW_BATCH)}…`);
+    largeSession.onProgress({found:largeSession.total,validated:largeSession.processed});
+    const result=await request('registration-preview',{codes});
+    result.context=await relational.context(result.rows);
+    largeSession.current=codes;prepared=[result];
+  }
   async function prepare({onProgress=()=>{}}={}){
-    if(busy||!selected.size)return;if(relational&&selected.size>100){status('Selecione até 100 itens; serão revisados em lotes de 30.');return;}lock(true);prepared=[];
-    try{await reload();const codes=[...selected.keys()];for(let i=0;i<codes.length;i+=30){status(`Validando preços, estoque e promoções: ${i} de ${codes.length}…`);onProgress({found:codes.length,validated:i});const result=await request('registration-preview',{codes:codes.slice(i,i+30)});if(relational)result.context=await relational.context(result.rows);prepared.push(result);}
+    if(busy||!selected.size)return;
+    if(relational){let pending=false;try{pending=!!localStorage.getItem(recoveryKey());}catch{}if(pending){const message='Recupere a importação pendente antes de iniciar outra revisão.';status(message);throw Error(message);}}
+    if(relational&&selected.size>RELATIONAL_REGISTRATION_SELECTION_LIMIT){status('Selecione até 250 itens; serão revisados em lotes de 30.');return;}
+    lock(true);prepared=[];largeSession=null;
+    try{await reload();const codes=[...selected.keys()];
+      if(relational&&codes.length>100){largeSession={remaining:codes,total:codes.length,processed:0,saved:0,current:[],onProgress};await prepareLargeBatch();}
+      else for(let i=0;i<codes.length;i+=REGISTRATION_REVIEW_BATCH){status(`Validando preços, estoque e promoções: ${i} de ${codes.length}…`);onProgress({found:codes.length,validated:i});const result=await request('registration-preview',{codes:codes.slice(i,i+REGISTRATION_REVIEW_BATCH)});if(relational)result.context=await relational.context(result.rows);prepared.push(result);}
       renderPreview();dialog.showModal();status('Confira os itens. Novos produtos serão rascunhos inativos e pendentes de foto.');
-    }catch(e){status(showError(e));throw e;}finally{lock(false);draw();}
+    }catch(e){largeSession=null;status(showError(e));throw e;}finally{lock(false);draw();}
   }
   $('[data-prepare]').onclick=()=>prepare().catch(()=>{});
   function renderPreview(){
-    dialog.innerHTML=`<div class="editor-body"><div class="panel-heading"><h2>Revisar importação da Trier</h2><button class="text-button" data-close>Cancelar</button></div><p>As sugestões de conteúdo são baseadas em regras e nos atributos retornados pela Trier. Confira cada campo. O fabricante/laboratório não é presumido como marca.</p><p>Sem foto confiável, o produto fica inativo com indicação de foto pendente. Publicação e ativação continuam separadas.</p>
+    dialog.innerHTML=`<div class="editor-body"><div class="panel-heading"><h2>Revisar importação da Trier</h2><button class="text-button" data-close>Cancelar</button></div>${largeSession?`<p role="status" data-review-batch>Lote ${Math.floor(largeSession.processed/REGISTRATION_REVIEW_BATCH)+1} de ${Math.ceil(largeSession.total/REGISTRATION_REVIEW_BATCH)} · ${largeSession.saved} salvos. Confirme somente estes itens; o próximo lote será consultado depois.</p>`:''}<p>As sugestões de conteúdo são baseadas em regras e nos atributos retornados pela Trier. Confira cada campo. O fabricante/laboratório não é presumido como marca.</p><p>Sem foto confiável, o produto fica inativo com indicação de foto pendente. Publicação e ativação continuam separadas.</p>
     ${prepared.flatMap((batch,bi)=>batch.rows.map((r,ri)=>{
       const ctx=batch.context||getCatalog(),suggestion=suggestRegistration(r,ctx.categories,ctx.brands||ctx.products.map(p=>p.brand)),dups=findDuplicates({...r,trier:{id:r.externalId||r.shortCode}},ctx.products),exact=dups.find(d=>d.exact);
       return `<fieldset data-choice="${bi}:${ri}"><legend>${esc(r.name)} · Código ${esc(r.shortCode)}</legend><p>Filial 2 · ${r.active?'Ativo':'Inativo'} · Estoque ${r.stockQuantity} · ${r.discountStatus==='checked'?(r.regularPriceCents?'De '+money(r.regularPriceCents)+' / ':'')+'Por '+(r.priceCents?money(r.priceCents):'Indisponível'):'Preço de referência: '+(r.priceCents?money(r.priceCents):'Indisponível')}<br>Promoção: ${r.discountStatus==='checked'?'verificada, sem reaplicar percentual':'não confirmada; item bloqueado para importação automática. Revise manualmente'} · ${esc(new Date(r.fetchedAt).toLocaleString('pt-BR'))}</p>
@@ -73,7 +86,7 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
       <input type="hidden" name="variantId" value="${exact?.variantId||''}"><label>Nome sugerido<input name="name" maxlength="120" value="${esc(suggestion.name)}"></label><label>Marca sugerida<input name="brand" maxlength="80" value="${esc(suggestion.brand)}"></label><label>Apresentação<input name="detail" maxlength="160" value="${esc(suggestion.detail)}"></label><label>Categoria<input name="category" list="registration-categories" maxlength="160" value="${esc(suggestion.category)}"></label><label>Subcategoria<input name="subcategory" maxlength="160" value="${esc(suggestion.subcategory)}"></label><label>Tamanho (fralda ou nova variante)<input name="size" maxlength="15" value="${esc(suggestion.size)}"></label><label>Quantidade por pacote (fralda ou variante)<input name="packageQuantity" type="number" min="1"></label></div>
       <label class="feature-check"><input name="confirmSeparate" type="checkbox"> Conferi possíveis semelhanças e são produtos diferentes</label><label class="feature-check"><input name="updateCommercial" type="checkbox" ${r.discountStatus!=='checked'?'data-price-unconfirmed disabled':''}> Confirmo atualizar preço e quantidade do vínculo existente com esta consulta da Trier (nome, foto, categoria e marca serão preservados)</label><p class="muted">${esc(suggestion.confidence==='review'?'Baixa confiança: escolha a categoria manualmente.':suggestion.reason)}</p></fieldset>`;
     })).join('')}<datalist id="registration-categories">${getCatalog().categories.map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist><p role="status" data-commit-status></p><button class="button red" data-commit>Confirmar importação no rascunho</button></div>`;
-    dialog.querySelector('[data-close]').onclick=()=>{if(!busy)dialog.close();};dialog.querySelector('[data-commit]').onclick=commit;
+    dialog.querySelector('[data-close]').onclick=()=>{if(!busy){largeSession=null;dialog.close();}};dialog.querySelector('[data-commit]').onclick=commit;
     if(relational)dialog.querySelectorAll('[data-target-search]').forEach(b=>b.onclick=async()=>{
       const node=b.closest('fieldset'),q=node.querySelector('[data-target-query]').value.trim(),status=node.querySelector('[data-target-status]'),select=node.querySelector('[name="productId"]');
       if(!q){status.textContent='Informe nome ou código.';return;}
@@ -89,19 +102,28 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
       for(let bi=0;bi<prepared.length;bi++){
         if(prepared[bi].completed)continue;
         const choices=prepared[bi].rows.map((r,ri)=>{const node=dialog.querySelector(`[data-choice="${bi}:${ri}"]`),v=n=>node.querySelector(`[name="${n}"]`);return {code:r.shortCode,mode:v('mode').value,productId:Number(v('productId').value),variantId:Number(v('variantId').value)||null,...Object.fromEntries(['name','brand','detail','category','subcategory','size','packageQuantity'].map(n=>[n,v(n).value])),confirmSeparate:v('confirmSeparate').checked,updateCommercial:v('updateCommercial').checked};});
-        if(choices.every(c=>c.mode==='skip'))continue;
+        if(choices.every(c=>c.mode==='skip')){if(largeSession)for(const c of choices)selected.delete(c.code);continue;}
         message.textContent=`Salvando lote ${bi+1} de ${prepared.length}…`;
         if(prepared[bi].pendingPayload&&JSON.stringify(prepared[bi].pendingPayload.choices)!==JSON.stringify(choices))throw Error('Recupere o lote pendente antes de alterar a seleção.');
         const payload=prepared[bi].pendingPayload??={batchId:crypto.randomUUID(),version:getVersion(),previewId:prepared[bi].previewId,choices};
         const result=await sendBatch(payload);prepared[bi].completed=true;completed+=result.report.filter(r=>r.status!=='ignored').length;
         for(const c of choices)selected.delete(c.code);await reload();
       }
-      dialog.close();status(`${completed} itens salvos no rascunho. Complete fotos, confira e publique pelo fluxo normal.`);prepared=[];onImported();
+      if(largeSession){
+        largeSession.saved+=completed;largeSession.processed+=largeSession.current.length;
+        largeSession.remaining.splice(0,largeSession.current.length);
+        if(largeSession.remaining.length){
+          try{await reload();await prepareLargeBatch();renderPreview();return;}
+          catch(e){const saved=largeSession.saved;largeSession=null;prepared=[];dialog.close();status(`${saved} itens salvos. Não foi possível consultar o próximo lote. Os restantes continuam selecionados; revise novamente.`);onImported();return;}
+        }
+        completed=largeSession.saved;largeSession=null;
+      }
+      dialog.close();status(`${completed} itens salvos no rascunho. ${selected.size?'Há '+selected.size+' itens ainda selecionados. Revise-os. ':''}Complete fotos, confira e publique pelo fluxo normal.`);prepared=[];onImported();
     }catch(e){message.textContent=`${completed} itens confirmados nesta operação. ${e.message} Os lotes já concluídos foram preservados. Use “Recuperar importação” antes de tentar outra importação.`;}
     finally{lock(false);draw();}
   }
   const recover=document.createElement('button');recover.type='button';recover.className='button white';recover.textContent='Recuperar importação';root.querySelector('.registration-actions').append(recover);
-  recover.onclick=async()=>{if(busy)return;let payload;try{payload=JSON.parse(localStorage.getItem(recoveryKey()));}catch{}if(!payload){status('Nenhuma importação pendente neste navegador.');return;}lock(true);try{const check=await adminAction(relational?'relational-registration-result':'registration-result',{batchId:payload.batchId});const result=check.completed?check:await sendBatch(payload);localStorage.removeItem(recoveryKey());await reload();status(`Importação recuperada: ${result.report.length} itens. Revise o rascunho.`);dialog.close();onImported();}catch(e){status(e.message);}finally{lock(false);draw();}};
+  recover.onclick=async()=>{if(busy)return;let payload;try{payload=JSON.parse(localStorage.getItem(recoveryKey()));}catch{}if(!payload){status('Nenhuma importação pendente neste navegador.');return;}lock(true);try{const check=await adminAction(relational?'relational-registration-result':'registration-result',{batchId:payload.batchId});const result=check.completed?check:await sendBatch(payload);localStorage.removeItem(recoveryKey());if(relational){for(const c of payload.choices||[])selected.delete(c.code);largeSession=null;prepared=[];}await reload();status(`Importação recuperada: ${result.report.length} itens. Revise o rascunho.`);dialog.close();onImported();}catch(e){status(e.message);}finally{lock(false);draw();}};
   async function scan(){
     if(!('BarcodeDetector' in window)){status('Leitura automática pela câmera indisponível neste navegador. Use leitor externo ou digite o EAN.');return;}
     let stream;const camera=document.createElement('dialog');camera.className='registration-dialog';camera.innerHTML='<h2>Escanear EAN</h2><video autoplay playsinline muted style="width:100%"></video><p role="status">Aponte para o código de barras.</p><button class="button white">Fechar câmera</button>';document.body.append(camera);
@@ -139,7 +161,7 @@ export function mountRegistration({getCatalog,getVersion,reload,save,onEdit,onNe
     list.querySelector('[data-history-prev]').onclick=()=>reviewHistory(Math.max(0,historyOffset-20));list.querySelector('[data-history-next]').onclick=()=>reviewHistory(historyOffset+20);
   }
   rs('[data-history]').onclick=async()=>{if(relational){try{await reviewHistory(0);}catch(e){rs('[data-history-list]').textContent=e.message;}return;}const {data,error}=await client.from('registration_history').select('id,product_id,actor_id,catalog_version,before_product,after_product,created_at').order('id',{ascending:false}).limit(50);rs('[data-history-list]').innerHTML=error?'<p>Histórico indisponível.</p>':(data||[]).map(h=>`<details><summary>${esc(h.after_product?.name||h.before_product?.name)} · versão ${h.catalog_version} · ${esc(new Date(h.created_at).toLocaleString('pt-BR'))}</summary><p>Responsável: ${esc(h.actor_id||'Sistema')}</p><pre>${esc(JSON.stringify({antes:h.before_product,depois:h.after_product},null,2))}</pre></details>`).join('')||'<p>Nenhuma alteração registrada após a instalação.</p>';};
-  dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+  dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();else largeSession=null;});
   async function prepareAgent(count,onProgress,cancelled){
     if(!['admin','owner'].includes(member?.role))throw Error('Esta operação é exclusiva da administração.');
     if(busy||dialog.open)throw Error('Conclua ou cancele a revisão atual antes de iniciar outra operação.');
