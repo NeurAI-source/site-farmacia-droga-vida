@@ -42,7 +42,7 @@ test('authenticated legacy panel retains product and registration workflows with
  });
  await page.goto('/admin/');await expect(page.locator('#login-screen')).toBeHidden();
  await expect(page.locator('[data-view="campaigns"],#campaigns-view')).toHaveCount(0);
- await page.locator('[data-view="products"]').click();await expect(page.locator('#rows tr')).toHaveCount(catalog.products.length);
+ await page.locator('.sidebar [data-view="products"]').click();await expect(page.locator('#rows tr')).toHaveCount(catalog.products.length);
  await page.locator('[data-view="registration-agent"]').click();await expect(page.locator('#registration-agent-view')).toBeVisible();
  await expect(page.locator('[data-view="publications"]')).toBeVisible();
  expect(requests).toEqual([]);expect(errors).toEqual([]);
