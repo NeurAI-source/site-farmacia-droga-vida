@@ -12,6 +12,11 @@ test('agent accepts bounded real commands and rejects unsupported quantities or 
 test('perfumery classification is conservative and does not include medicines or supplements',()=>{
  assert.equal(isPerfumery(row(1),catalog.categories),true);for(const name of ['DIPIRONA 500MG','LAVITAN COLAGENO 300G','PRODUTO SEM DESCRICAO'])assert.equal(isPerfumery({name},catalog.categories),false);
 });
+test('perfumery agent accepts the store\'s existing combined category without including medicines',()=>{
+ const categories=[{name:'Perfumaria e Cuidados Pessoais',subcategories:[{name:'Shampoos'},{name:'Desodorantes'}]},{name:'Medicamentos',subcategories:[]}];
+ assert.equal(isPerfumery(row(1),categories),true);
+ for(const name of ['DIPIRONA 500MG','LAVITAN COLAGENO 300G','PRODUTO SEM DESCRICAO'])assert.equal(isPerfumery({name},categories),false);
+});
 test('agent paginates and skips existing identities, inactive rows and repeated results',async()=>{
  const c=structuredClone(catalog);c.products=[{id:1,...row(1),variants:[]}];let calls=0;
  const result=await collectAgentProducts({count:10,catalog:c,lookup:async p=>{assert.equal(p.activeOnly,true);calls++;return p.offset===0?{rows:[row(1),row(2),{...row(3),active:false}],nextOffset:3,hasMore:true}:{rows:[row(2),...Array.from({length:10},(_,i)=>row(i+4))],nextOffset:14,hasMore:false};}});

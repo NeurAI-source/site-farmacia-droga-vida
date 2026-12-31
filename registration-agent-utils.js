@@ -13,7 +13,7 @@ export function parseRegistrationCommand(text,count=30,{relational=false}={}){
 export function isPerfumery(row,categories){
  const s=suggestRegistration(row,categories),cat=String(s.category).toLowerCase();
  if(/medic|anticoncep|antibiot|psicotrop|formula|suplement|vitamina/i.test([row.name,s.subcategory,row.group].join(' ')))return false;
- return /cabelos|beleza|higiene|cosmet/.test(cat)||/infantil/i.test(cat)&&/fralda|higiene|chupeta|mamadeira|colonia|talco|hidratante/i.test(s.subcategory);
+ return cat==='perfumaria e cuidados pessoais'||/cabelos|beleza|higiene|cosmet/.test(cat)||/infantil/i.test(cat)&&/fralda|higiene|chupeta|mamadeira|colonia|talco|hidratante/i.test(s.subcategory);
 }
 export async function collectAgentProducts({count,catalog,lookup,lookupContext=null,onProgress=()=>{},cancelled=()=>false}){
  if(!validCount(count,!!lookupContext))throw Error('Quantidade inválida.');

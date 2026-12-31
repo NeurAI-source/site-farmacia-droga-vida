@@ -228,6 +228,7 @@ test('a real 250-item selection reviews fresh groups of thirty and commits witho
  await page.locator('[data-agent-form] [name=command]').fill('Preparar 250 produtos de perfumaria');
  await page.locator('[data-agent-form] button').click();
  const dialog=page.getByRole('dialog',{name:'Revisar importação da Trier'});
+ await expect(page.locator('[data-agent-status]')).toContainText('250 novos produtos preparados para revisão',{timeout:20000});
  await expect(dialog).toBeVisible();
  for(let i=0;i<9;i++){
   await expect(dialog.locator('[data-review-batch]')).toContainText('Lote '+(i+1)+' de 9');
