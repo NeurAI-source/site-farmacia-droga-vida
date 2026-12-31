@@ -1,7 +1,8 @@
 import { newIdentityCollisions } from './product-identities.js';
-export function validateCatalog(data, {previousCatalog,strictIdentities=false}={}) {
+export const RELATIONAL_CATALOG_MAX_PRODUCTS = 25000;
+export function validateCatalog(data, {previousCatalog,strictIdentities=false,relational=false}={}) {
   const fail = () => { throw new Error('Catálogo inválido. Confira produtos, preços, imagens e categorias.'); };
-  if (!data || !Array.isArray(data.products) || !Array.isArray(data.categories) || !data.categories.length || data.products.length > 10000) fail();
+  if (!data || !Array.isArray(data.products) || !Array.isArray(data.categories) || !data.categories.length || data.products.length > (relational===true?RELATIONAL_CATALOG_MAX_PRODUCTS:10000)) fail();
   const text = (v, max) => typeof v === 'string' && v.length <= max;
   const count = v => Number.isSafeInteger(v) && v >= 0 && v <= 100000000;
   const image = v => text(v, 2048) && (/^https:\/\/[^\s<>"']+$/.test(v) || /^assets\/[\w./-]+\.(png|jpe?g|webp|svg)$/i.test(v) && !v.includes('..'));

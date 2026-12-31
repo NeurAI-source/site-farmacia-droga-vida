@@ -1,8 +1,11 @@
 import {suggestRegistration,findDuplicates} from './registration-utils.js';
-export function parseRegistrationCommand(text,count=30){
+export const RELATIONAL_REGISTRATION_SELECTION_LIMIT=250;
+export const REGISTRATION_REVIEW_BATCH=30;
+const validCount=(n,relational)=>relational?Number.isSafeInteger(n)&&n>=1&&n<=RELATIONAL_REGISTRATION_SELECTION_LIMIT:[10,30,50,100].includes(n);
+export function parseRegistrationCommand(text,count=30,{relational=false}={}){
  const s=String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
  const numbers=s.match(/\b\d+\b/g)||[];if(numbers.length>1)throw Error('Informe uma quantidade por operação.');
- const amount=numbers.length?Number(numbers[0]):Number(count);if(![10,30,50,100].includes(amount))throw Error('Escolha 10, 30, 50 ou 100 produtos.');
+ const amount=numbers.length?Number(numbers[0]):Number(count);if(!validCount(amount,relational))throw Error(relational?'Escolha de 1 a 250 produtos.':'Escolha 10, 30, 50 ou 100 produtos.');
  if(/foto|imagem/.test(s)&&/localiz|encontr|busc/.test(s))return {action:'photos',count:amount};
  if(/import|prepar|busc/.test(s)&&/produto|perfumaria/.test(s))return {action:'products',count:amount};
  throw Error('Use “Preparar 50 produtos de perfumaria” ou “Localizar fotos dos produtos pendentes”.');
@@ -10,10 +13,10 @@ export function parseRegistrationCommand(text,count=30){
 export function isPerfumery(row,categories){
  const s=suggestRegistration(row,categories),cat=String(s.category).toLowerCase();
  if(/medic|anticoncep|antibiot|psicotrop|formula|suplement|vitamina/i.test([row.name,s.subcategory,row.group].join(' ')))return false;
- return /cabelos|beleza|higiene|cosmet/.test(cat)||/infantil/i.test(cat)&&/fralda|higiene|chupeta|mamadeira|colonia|talco|hidratante/i.test(s.subcategory);
+ return cat==='perfumaria e cuidados pessoais'||/cabelos|beleza|higiene|cosmet/.test(cat)||/infantil/i.test(cat)&&/fralda|higiene|chupeta|mamadeira|colonia|talco|hidratante/i.test(s.subcategory);
 }
 export async function collectAgentProducts({count,catalog,lookup,lookupContext=null,onProgress=()=>{},cancelled=()=>false}){
- if(![10,30,50,100].includes(count))throw Error('Quantidade inválida.');
+ if(!validCount(count,!!lookupContext))throw Error('Quantidade inválida.');
  const rows=[],seen=new Set();let offset=0,scanned=0,duplicates=0,excluded=0,pages=0;
  while(rows.length<count&&scanned<2000&&pages++<40){
   if(cancelled())return {rows,scanned,duplicates,excluded,cancelled:true};

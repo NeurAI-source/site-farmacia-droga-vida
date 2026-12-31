@@ -12,6 +12,11 @@ test('agent accepts bounded real commands and rejects unsupported quantities or 
 test('perfumery classification is conservative and does not include medicines or supplements',()=>{
  assert.equal(isPerfumery(row(1),catalog.categories),true);for(const name of ['DIPIRONA 500MG','LAVITAN COLAGENO 300G','PRODUTO SEM DESCRICAO'])assert.equal(isPerfumery({name},catalog.categories),false);
 });
+test('perfumery agent accepts the store\'s existing combined category without including medicines',()=>{
+ const categories=[{name:'Perfumaria e Cuidados Pessoais',subcategories:[{name:'Shampoos'},{name:'Desodorantes'}]},{name:'Medicamentos',subcategories:[]}];
+ assert.equal(isPerfumery(row(1),categories),true);
+ for(const name of ['DIPIRONA 500MG','LAVITAN COLAGENO 300G','PRODUTO SEM DESCRICAO'])assert.equal(isPerfumery({name},categories),false);
+});
 test('agent paginates and skips existing identities, inactive rows and repeated results',async()=>{
  const c=structuredClone(catalog);c.products=[{id:1,...row(1),variants:[]}];let calls=0;
  const result=await collectAgentProducts({count:10,catalog:c,lookup:async p=>{assert.equal(p.activeOnly,true);calls++;return p.offset===0?{rows:[row(1),row(2),{...row(3),active:false}],nextOffset:3,hasMore:true}:{rows:[row(2),...Array.from({length:10},(_,i)=>row(i+4))],nextOffset:14,hasMore:false};}});
@@ -33,4 +38,12 @@ test('agent skips exact matches using bounded relational contexts and never need
  const cats=[{name:'Cabelos',subcategories:[{name:'Shampoos e condicionadores'}]}];let contextCalls=0;
  const result=await collectAgentProducts({count:10,catalog:{categories:cats,products:[]},lookup:async()=>({rows,nextOffset:2,hasMore:false}),lookupContext:async part=>{contextCalls++;assert.ok(part.length<=30);return {products:[{id:1,name:'Outro',shortCode:'123',variants:[]}]};}});
  assert.equal(contextCalls,1);assert.equal(result.duplicates,1);assert.deepEqual(result.rows.map(r=>r.shortCode),['456']);
+});
+test('relational agent supports a 250-product working selection without expanding provider pages or context requests',async()=>{
+ assert.deepEqual(parseRegistrationCommand('Preparar 250 produtos de perfumaria',30,{relational:true}),{action:'products',count:250});
+ assert.throws(()=>parseRegistrationCommand('Preparar 251 produtos',30,{relational:true}));
+ assert.throws(()=>parseRegistrationCommand('Preparar 250 produtos'));
+ let calls=0,contexts=[];
+ const result=await collectAgentProducts({count:250,catalog,lookup:async({offset})=>{calls++;return {rows:Array.from({length:50},(_,i)=>row(offset+i+1)),nextOffset:offset+50,hasMore:true};},lookupContext:async part=>{contexts.push(part.length);return {products:[]};}});
+ assert.equal(result.rows.length,250);assert.equal(new Set(result.rows.map(x=>x.shortCode)).size,250);assert.equal(calls,5);assert.deepEqual(contexts,[30,20,30,20,30,20,30,20,30,20]);
 });
