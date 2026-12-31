@@ -20,8 +20,6 @@ export function renderInfoPage(home,file){
     .replace(/<meta name="description"[^>]*>/,`<meta name="description" content="${page.description}">`)
     .replace(/<link rel="canonical"[^>]*>/,`<link rel="canonical" href="https://www.drogavidapopular.com.br/${file}">`).replace(/<meta property="og:url"[^>]*>/,`<meta property="og:url" content="https://www.drogavidapopular.com.br/${file}">`)
     .replace(/<link rel="preload" as="image"[^>]*>/,'')
-    .replace(/<link rel="stylesheet" href="campaigns\.css[^"]*">/,'')
-    .replace(/<script type="module" src="campaigns\.js[^"]*"><\/script>/,'')
     .replace('<body class="home-redesign">','<body class="home-redesign info-page">')
     .replace(/<main id="conteudo">[\s\S]*?<\/main>/,main)
     .replace(/href="#(inicio|ofertas)"/g,(_,anchor)=>`href="index.html#${anchor}"`);

@@ -37,8 +37,6 @@ export function renderCategoryPage(home) {
     .replace(/\s*<link rel="canonical"[^>]*>/,'')
     .replace(/\s*<meta property="og:url"[^>]*>/,'')
     .replace(/<link rel="preload" as="image"[^>]*>/,'')
-    .replace(/<link rel="stylesheet" href="campaigns\.css[^\"]*">/,'')
-    .replace(/<script type="module" src="campaigns\.js[^\"]*"><\/script>/,'')
     .replace('</head>', '<link rel="stylesheet" href="category-page.css?v=20261227-1"></head>')
     .replace('<body class="home-redesign">','<body class="home-redesign category-page">')
     .replace(/<main id="conteudo">[\s\S]*?<\/main>/, categoryMain)
